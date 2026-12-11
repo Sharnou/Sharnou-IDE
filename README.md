@@ -1,12 +1,14 @@
 # Sharnou IDE
 
-Sharnou IDE is the authoritative and exclusive development controller for SharnouEngine projects, including the canonical Honour War project: honour-war.
+Sharnou IDE is an optional Sharnou-owned authoring, migration, conversion and review client for SharnouEngine projects, including Honour War (honour-war). It is not required to launch SharnouEngine.exe directly or to play a completed standalone game.
 
-## Permanent Honour War stack
+## Optional Honour War authoring handoff
 
-Honour War authoring and runtime control remain:
+When the user chooses the IDE workflow:
 
-`Sharnou IDE -> SPP -> SharnouEngine -> Honour War runtime`
+`Sharnou IDE (optional) -> SPP -> SharnouEngine`
+
+Direct developer launch is owned by SharnouEngine.exe. The player delivery target is a project-named executable such as HonourWar.exe, independent of the Engine and IDE.
 
 Canonical repositories:
 
@@ -15,7 +17,7 @@ Canonical repositories:
 - Sharnou Engine: https://github.com/Sharnou/Sharnou-Engine
 - Sharnou Compiler: https://github.com/Sharnou/Sharnou-Compiler
 
-Sharnou IDE owns project identity validation, SPP authoring, SPP compilation to engine-consumable JSON bytecode, runtime selection, self-test, runtime-test and launch control.
+Within an IDE-originated authoring session, Sharnou IDE performs project identity checks, SPP authoring and SPP compilation to engine-consumable JSON bytecode. Its bridge may locate an existing Engine build and invoke self-test, runtime-test or launch for convenience. It does not own or gate direct Engine launch, and its validation results do not replace the Engine's own validation.
 
 ## Native Sharnou source compiler integration
 
@@ -66,15 +68,15 @@ The IDE automatically handles requested work originating from either Honour War 
 
 Original source assets are preserved.
 
-## Honour War runtime output policy
+## Honour War runtime asset policy
 
-The IDE input boundary accepts any format, while the canonical Honour War runtime contract remains enforced.
+The IDE input boundary may accept registered source formats, while the canonical Sharnou runtime roles remain:
+- glTF 2.x / GLB: runtime 3D scenes and models.
+- KTX2 with KHR_texture_basisu: runtime 3D textures, subject to the Engine's qualified profile and adapter support.
+- AVIF: shipped 2D/raster visuals such as UI, HUD, icons, portraits and backgrounds.
+- FBX/OBJ: source/interchange model inputs; convert to an admitted glTF/GLB runtime asset before packaging.
 
-For Honour War raster textures, canonical runtime output remains .AVIF.
-
-Approved model intake remains FBX/OBJ through Visual RAG/reference analysis -> Neural4D or Blender processing -> SharnouEngine validation. GLB/GLTF remains rejected as a Honour War runtime asset.
-
-This separation allows Sharnou IDE to be universal without weakening the existing Honour War runtime contract.
+AVIF-only applies to shipped 2D/raster imagery. It does not reject glTF/GLB or KTX2. The existence of an accepted format contract is not proof that every parser, decoder, transcoder or GPU path is implemented; Engine-side glTF/GLB work remains under #129, while KTX2/Basis and GPU streaming qualification remains under #72.
 
 ## Rejected development dependencies
 
@@ -84,8 +86,8 @@ Legacy IDE/project metadata is migration input only. Legacy IDEs are not runtime
 
 The IDE must not silently download or install a compiler, SDK, IDE, build system or runtime dependency.
 
-## Runtime-first rule
+## Optional runtime bridge and direct-launch boundary
 
-The IDE may launch only an already-existing approved SharnouEngine runtime.
+The IDE bridge may launch only an already-existing approved SharnouEngine runtime. This bridge is optional; SharnouEngine.exe must ultimately provide its own startup, local-project and workbench path. Those direct-Engine workspace/editor capabilities are not yet qualified (#101/#118).
 
-A gameplay PASS requires actual executable runtime evidence; static policy validation is not gameplay evidence.
+A completed game must be delivered as a standalone project-named executable/package and must not require SharnouEngine.exe or Sharnou-IDE (#115). A gameplay PASS requires actual executable runtime evidence; static policy validation is not gameplay evidence.

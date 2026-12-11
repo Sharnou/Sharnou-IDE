@@ -1,33 +1,78 @@
 {
-  "schema": "sharnou-ide-engine-integration/1",
+  "schema": "sharnou-ide-engine-integration/2",
   "project_id": "honour-war",
   "canonical": true,
   "ide": {
     "id": "Sharnou-IDE",
-    "role": "exclusive-authoring-and-runtime-controller",
+    "role": "optional-authoring-migration-and-review-client",
     "repository": "https://github.com/Sharnou/Sharnou-IDE"
   },
   "engine": {
     "id": "SharnouEngine",
-    "role": "exclusive-game-runtime",
+    "role": "authoritative-game-runtime",
     "repository": "https://github.com/Sharnou/Sharnou-Engine"
   },
   "protocol": "Sharnou Project Protocol (SPP)",
-  "handoff": ["canonical-identity", "spp-source", "spp-bytecode", "runtime-test", "runtime-launch"],
+  "handoff": [
+    "canonical-identity",
+    "spp-source",
+    "spp-bytecode",
+    "runtime-test",
+    "runtime-launch"
+  ],
   "visual_policy": {
     "generated_raster": ".AVIF",
-    "accepted_generated_raster": [".AVIF"],
-    "rejected_generated_raster": [".PNG", ".JPG", ".JPEG", ".WEBP", ".GIF", ".BMP", ".TGA", ".DDS"]
+    "accepted_generated_raster": [
+      ".AVIF"
+    ],
+    "rejected_generated_raster": [
+      ".PNG",
+      ".JPG",
+      ".JPEG",
+      ".WEBP",
+      ".GIF",
+      ".BMP",
+      ".TGA",
+      ".DDS"
+    ]
   },
   "external_tool_policy": {
     "downloads": false,
     "bootstrap": false,
-    "forbidden": ["Visual Studio", "MSBuild", "Windows SDK", "CMake", "vcpkg", "Unity", "Unreal Engine", "external programming tools"]
+    "forbidden": [
+      "Visual Studio",
+      "MSBuild",
+      "Windows SDK",
+      "CMake",
+      "vcpkg",
+      "Unity",
+      "Unreal Engine",
+      "external programming tools"
+    ]
   },
   "legacy_ide_policy": {
     "automatic_metadata_conversion": true,
     "target": "Sharnou-IDE SPP",
     "legacy_execution": false,
     "legacy_toolchain_execution": false
+  },
+  "launch_contract": {
+    "ide_required_for_engine_launch": false,
+    "engine_direct_launch": "required_target",
+    "ide_runtime_bridge": "optional_convenience",
+    "standalone_game_executable": "required_target",
+    "standalone_game_requires_engine_or_ide": false,
+    "qualification_status": "TARGET_NOT_YET_QUALIFIED",
+    "implementation_gates": [
+      "#101",
+      "#102",
+      "#115",
+      "#118",
+      "#83",
+      "#88",
+      "#89",
+      "#76",
+      "#96"
+    ]
   }
 }
