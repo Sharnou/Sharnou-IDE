@@ -39,48 +39,20 @@ This bridge is deliberately separate from SPP. SPP still produces `sharnou-bytec
 
 The compiler checkout must already exist locally. Set `SHARNOU_COMPILER_ROOT` or pass `-CompilerRoot`; the IDE does not download or install a compiler or toolchain.
 
-## Universal format intake
+## Registered source adapters and Engine-owned cooking
 
-Sharnou IDE is format-agnostic at the input boundary. Honour War and SharnouEngine may send files in any format. The IDE detects, validates, classifies, preserves, converts/imports, and routes each input through the appropriate registered adapter.
+The IDE is an optional authoring/migration/review client. It does not grant source-format support merely because a file can be selected. Intake is limited to explicitly registered adapters whose input bounds, provenance and failure behavior have been qualified.
 
-Input acceptance is not the same as native runtime support. If SharnouEngine requires another representation, Sharnou IDE performs the required transformation before handing the result to the engine.
+Honour War's current asset contract is:
 
-See architecture/UNIVERSAL_ASSET_AUTOMATION.md for the automation contract.
+- **glTF/GLB:** authored/interchange/bootstrap 3D scene and geometry inputs. Validate source containers and cook accepted content into a versioned Sharnou-native geometry/scene package. They are not final production runtime containers.
+- **KTX2:** canonical 3D texture intake/cook container. Engine-owned container validation, format selection/transcoding, mip/color-space checks, resource creation and GPU upload are separate stages. Direct KTX2 sampling is not assumed.
+- **AVIF:** shipped raster/2D/UI imagery only; not a replacement for 3D material textures.
+- **FBX/OBJ:** conditional source/interchange formats only after a Sharnou-owned importer is registered and independently qualified. No qualified importer is currently established, so preserve these files as archive/reference inputs only.
+- **Unknown formats:** preserve for inspection, but do not convert, generate from or publish to runtime without a registered and qualified adapter.
 
-## Automatic Honour War / SharnouEngine jobs
+Every cook job must be explicit and non-destructive. It preserves original source bytes and records source/output SHA-256, adapter identity/version, configuration, schema and diagnostics. Unknown required content fails closed. Format recognition or a static validator does not prove an importer, cooker, transcoder, GPU upload or runtime loader exists.
 
-The IDE automatically handles requested work originating from either Honour War or SharnouEngine:
-
-- import and format inspection
-- conversion and canonicalization
-- model/material validation
-- texture processing
-- dependency resolution
-- SPP generation/compilation
-- project graph synchronization
-- SharnouEngine compatibility checks
-- incremental rebuilds
-- stale-output detection
-- runtime smoke tests
-- real-runtime evidence capture
-- diagnostics and repair suggestions
-- provenance and source/output hashing
-
-Original source assets are preserved.
-
-## Honour War source-asset and cooked-runtime policy
-
-The owner-approved contract separates input containers from production runtime packages:
-
-- glTF 2.x / GLB are accepted authored/interchange/bootstrap geometry and scene inputs. Validated content is cooked into a versioned Sharnou-native geometry/scene package. glTF/GLB are not the final active runtime representation.
-- KTX2 is the canonical 3D texture input/cook container. Engine container validation, format selection/transcoding, mip/color-space policy, resource creation and GPU upload are distinct stages. Direct KTX2 sampling is not assumed.
-- AVIF is the shipped raster/2D/UI format for HUD, icons, portraits, card art, menus and backgrounds. It is not a substitute for 3D material textures.
-- FBX/OBJ are conditional source/interchange formats only after a Sharnou-owned importer is registered and independently qualified. No qualified FBX/OBJ importer is currently established; they remain preserved/archive inputs until then.
-- Unknown formats may be preserved for inspection, but must not enter generation or runtime without a registered qualified adapter.
-
-The final active runtime consumes versioned Sharnou-native cooked geometry and Engine-native/GPU-native cooked textures. Every cook must preserve original source files and record source/output SHA-256, adapter identity/version, configuration, schema and diagnostics. Unsupported required content fails closed. Format classification is not proof of parsing, cooking, transcoding, GPU upload or runtime support.
-
-AVIF-only applies to shipped raster/2D/UI imagery. It does not mean a 2D raster container may replace 3D scene or material inputs.
 
 ## Rejected development dependencies
 
