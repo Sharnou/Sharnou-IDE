@@ -68,15 +68,19 @@ The IDE automatically handles requested work originating from either Honour War 
 
 Original source assets are preserved.
 
-## Honour War runtime asset policy
+## Honour War source-asset and cooked-runtime policy
 
-The IDE input boundary may accept registered source formats, while the canonical Sharnou runtime roles remain:
-- glTF 2.x / GLB: runtime 3D scenes and models.
-- KTX2 with KHR_texture_basisu: runtime 3D textures, subject to the Engine's qualified profile and adapter support.
-- AVIF: shipped 2D/raster visuals such as UI, HUD, icons, portraits and backgrounds.
-- FBX/OBJ: source/interchange model inputs; convert to an admitted glTF/GLB runtime asset before packaging.
+The owner-approved contract separates input containers from production runtime packages:
 
-AVIF-only applies to shipped 2D/raster imagery. It does not reject glTF/GLB or KTX2. The existence of an accepted format contract is not proof that every parser, decoder, transcoder or GPU path is implemented; Engine-side glTF/GLB work remains under #129, while KTX2/Basis and GPU streaming qualification remains under #72.
+- glTF 2.x / GLB are accepted authored/interchange/bootstrap geometry and scene inputs. Validated content is cooked into a versioned Sharnou-native geometry/scene package. glTF/GLB are not the final active runtime representation.
+- KTX2 is the canonical 3D texture input/cook container. Engine container validation, format selection/transcoding, mip/color-space policy, resource creation and GPU upload are distinct stages. Direct KTX2 sampling is not assumed.
+- AVIF is the shipped raster/2D/UI format for HUD, icons, portraits, card art, menus and backgrounds. It is not a substitute for 3D material textures.
+- FBX/OBJ are conditional source/interchange formats only after a Sharnou-owned importer is registered and independently qualified. No qualified FBX/OBJ importer is currently established; they remain preserved/archive inputs until then.
+- Unknown formats may be preserved for inspection, but must not enter generation or runtime without a registered qualified adapter.
+
+The final active runtime consumes versioned Sharnou-native cooked geometry and Engine-native/GPU-native cooked textures. Every cook must preserve original source files and record source/output SHA-256, adapter identity/version, configuration, schema and diagnostics. Unsupported required content fails closed. Format classification is not proof of parsing, cooking, transcoding, GPU upload or runtime support.
+
+AVIF-only applies to shipped raster/2D/UI imagery. It does not mean a 2D raster container may replace 3D scene or material inputs.
 
 ## Rejected development dependencies
 
@@ -91,3 +95,10 @@ The IDE must not silently download or install a compiler, SDK, IDE, build system
 The IDE bridge may launch only an already-existing approved SharnouEngine runtime. This bridge is optional; SharnouEngine.exe must ultimately provide its own startup, local-project and workbench path. Those direct-Engine workspace/editor capabilities are not yet qualified (#101/#118).
 
 A completed game must be delivered as a standalone project-named executable/package and must not require SharnouEngine.exe or Sharnou-IDE (#115). A gameplay PASS requires actual executable runtime evidence; static policy validation is not gameplay evidence.
+
+
+## Honour War SPP project-version policy
+
+`sharnou-project/2` is canonical for new projects and newly saved canonical projects. `sharnou-project/1` is a legacy import format only, accepted through an explicit deterministic non-destructive v1-to-v2 migration. The original v1 bytes are preserved; migration emits a v2 document and a receipt containing source/output hashes, migration version, mapped/defaulted fields and diagnostics. Unknown major schema versions fail closed. No silent coercion is permitted. `sharnou-bytecode/1` remains a separate compiled-bytecode contract.
+
+The checked-in `protocol/honour-war.spp.json` is retained as a legacy v1 import fixture; its presence does not make v1 canonical for new projects and does not prove a migration implementation is qualified.
