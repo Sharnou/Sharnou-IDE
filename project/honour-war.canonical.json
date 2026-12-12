@@ -6,26 +6,70 @@
   "ide": {
     "id": "Sharnou-IDE",
     "repository": "https://github.com/Sharnou/Sharnou-IDE",
-    "authority": "authoritative"
+    "authority": "optional-authoring-migration-review-client"
   },
   "engine": {
     "id": "SharnouEngine",
     "repository": "https://github.com/Sharnou/Sharnou-Engine",
-    "authority": "runtime"
+    "authority": "direct-launch-project-workspace-and-runtime"
   },
   "asset_policy": {
-    "textures": ".AVIF only",
-    "models": ["FBX", "OBJ"],
-    "rejected_models": ["GLB", "GLTF"]
+    "geometry_source_inputs": [
+      ".gltf",
+      ".glb"
+    ],
+    "geometry_source_role": "AUTHORED_INTERCHANGE_AND_BOOTSTRAP_INPUT",
+    "cooked_runtime_geometry": "VERSIONED_SHARNOU_NATIVE_GEOMETRY_PACKAGE",
+    "texture_source_input": ".ktx2",
+    "texture_source_role": "CANONICAL_3D_TEXTURE_INPUT_AND_COOK_CONTAINER",
+    "cooked_runtime_texture": "VERSIONED_ENGINE_NATIVE_OR_GPU_NATIVE_COOKED_TEXTURE",
+    "texture_pipeline_stages": [
+      "CONTAINER_VALIDATION",
+      "FORMAT_TRANSCODE_OR_SELECTION",
+      "MIP_AND_COLORSPACE_VALIDATION",
+      "ENGINE_RESOURCE_CREATION",
+      "GPU_UPLOAD"
+    ],
+    "raster_2d_ui": [
+      ".AVIF"
+    ],
+    "conditional_source_model_inputs": [
+      "FBX",
+      "OBJ"
+    ],
+    "model_source_adapter_requirement": "REGISTERED_SHARNOU_OWNED_IMPORTER_MUST_BE_INDEPENDENTLY_QUALIFIED",
+    "qualified_fbx_obj_importer_currently_established": false,
+    "preserve_original_sources": true,
+    "unknown_input": "PRESERVE_FOR_INSPECTION_ONLY",
+    "silent_conversion": false
   },
   "tool_policy": {
-    "reject": ["Visual Studio", "MSBuild", "Windows SDK", "Unity", "Unreal Engine", "external programming-tool downloads"],
+    "reject": [
+      "Visual Studio",
+      "MSBuild",
+      "Windows SDK",
+      "Unity",
+      "Unreal Engine",
+      "external programming-tool downloads"
+    ],
     "external_ide_authoring": false,
     "automatic_tool_downloads": false
   },
   "migration": {
-    "legacy_ide_conversion": "automatic project-level import",
-    "target": "Sharnou-IDE",
+    "legacy_ide_conversion": "explicit non-destructive schema migration",
+    "legacy_schema": "sharnou-project/1",
+    "target_schema": "sharnou-project/2",
+    "target": "SharnouEngine project workspace",
     "engine_target": "SharnouEngine"
+  },
+  "project_schema_compatibility": {
+    "canonical_new_projects": "sharnou-project/2",
+    "legacy_import": "sharnou-project/1",
+    "migration": "EXPLICIT_DETERMINISTIC_NON_DESTRUCTIVE_V1_TO_V2",
+    "preserve_original": true,
+    "reject_unknown_major_versions": true,
+    "silent_coercion": false,
+    "bytecode_contract": "sharnou-bytecode/1",
+    "migration_implementation_status": "NOT_QUALIFIED"
   }
 }
