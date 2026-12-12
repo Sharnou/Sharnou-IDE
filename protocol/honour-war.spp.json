@@ -5,12 +5,84 @@
     "project_name": "Honour War",
     "repository": "https://github.com/Sharnou/Honour-War"
   },
-  "project": {"id": "honour-war", "name": "Honour War", "genre": "3D HD MMORPG/ARPG"},
-  "ide": {"id": "Sharnou-IDE", "repository": "https://github.com/Sharnou/Sharnou-IDE", "mode": "authoritative-and-exclusive"},
-  "engine": {"id": "SharnouEngine", "name": "Sharnou Engine", "source_repository": "https://github.com/Sharnou/Honour-War", "runtime_relative": "Build/Runtime/SharnouEngine.exe"},
-  "forbidden_active_dependencies": ["Visual Studio","MSBuild","Windows SDK","CMake","vcpkg","Unity","Unreal Engine","automatic external programming-tool downloads"],
-  "ide_migration": {"automatic_project_conversion": true, "target": "Sharnou-IDE SPP", "reject_non_sharnou_runtime_control": true},
-  "visual_format_policy": {"generated_raster_format": ".avif", "accepted_generated_raster_formats": [".avif"], "rejected_generated_raster_formats": [".png",".jpg",".jpeg",".webp",".gif",".bmp",".tga"]},
-  "content_pipeline": ["Visual RAG/reference analysis","Neural4D or Blender processing","FBX/OBJ intake","Sharnou Engine asset validation","runtime validation"],
-  "movement": "Ragnarok-style click-to-move; no WASD"
+  "project": {
+    "id": "honour-war",
+    "name": "Honour War",
+    "genre": "3D HD MMORPG/ARPG"
+  },
+  "ide": {
+    "id": "Sharnou-IDE",
+    "repository": "https://github.com/Sharnou/Sharnou-IDE",
+    "mode": "optional-authoring-client"
+  },
+  "engine": {
+    "id": "SharnouEngine",
+    "name": "Sharnou Engine",
+    "source_repository": "https://github.com/Sharnou/Sharnou-Engine",
+    "runtime_relative": "Build/Runtime/SharnouEngine.exe",
+    "authority": "direct-engine-launch"
+  },
+  "forbidden_active_dependencies": [
+    "Visual Studio",
+    "MSBuild",
+    "Windows SDK",
+    "CMake",
+    "vcpkg",
+    "Unity",
+    "Unreal Engine",
+    "automatic external programming-tool downloads"
+  ],
+  "ide_migration": {
+    "automatic_project_conversion": true,
+    "target": "Sharnou-IDE SPP",
+    "reject_non_sharnou_runtime_control": true
+  },
+  "visual_format_policy": {
+    "generated_raster_format": ".avif",
+    "accepted_generated_raster_formats": [
+      ".avif"
+    ],
+    "rejected_generated_raster_formats": [
+      ".png",
+      ".jpg",
+      ".jpeg",
+      ".webp",
+      ".gif",
+      ".bmp",
+      ".tga"
+    ]
+  },
+  "content_pipeline": [
+    "preserve original source and hash provenance",
+    "classify source format",
+    "admit only registered and qualified Sharnou-owned importers",
+    "cook glTF/GLB geometry into Sharnou-native runtime representation",
+    "validate and transcode KTX2 textures into Engine/GPU-native cooked resources",
+    "AVIF raster/2D/UI processing",
+    "Engine-side final package validation and runtime qualification"
+  ],
+  "movement": "Ragnarok-style click-to-move; no WASD",
+  "asset_format_policy": {
+    "source_geometry_inputs": [
+      ".gltf",
+      ".glb"
+    ],
+    "geometry_source_role": "AUTHORED_INTERCHANGE_AND_BOOTSTRAP_INPUT",
+    "cooked_runtime_geometry": "VERSIONED_SHARNOU_NATIVE_GEOMETRY_PACKAGE",
+    "source_texture_inputs": [
+      ".ktx2"
+    ],
+    "texture_source_role": "CANONICAL_3D_TEXTURE_INPUT_AND_COOK_CONTAINER",
+    "cooked_runtime_texture": "VERSIONED_ENGINE_NATIVE_OR_GPU_NATIVE_COOKED_TEXTURE",
+    "raster_2d_ui": [
+      ".avif"
+    ],
+    "conditional_source_model_intake": [
+      ".fbx",
+      ".obj"
+    ],
+    "fbx_obj_importer_currently_established": false,
+    "preserve_original_sources": true,
+    "unknown_input": "PRESERVE_FOR_INSPECTION_ONLY"
+  }
 }
