@@ -74,5 +74,44 @@
       "#76",
       "#96"
     ]
+  },
+  "project_schema_policy": {
+    "canonical_new_projects": "sharnou-project/2",
+    "legacy_import_schema": "sharnou-project/1",
+    "migration": "EXPLICIT_DETERMINISTIC_NON_DESTRUCTIVE_V1_TO_V2",
+    "preserve_original": true,
+    "reject_unknown_major_versions": true,
+    "silent_coercion": false,
+    "migration_implementation_status": "NOT_QUALIFIED",
+    "bytecode_schema": "sharnou-bytecode/1",
+    "bytecode_separate_contract": true
+  },
+  "asset_source_cook_policy": {
+    "geometry_source_inputs": [
+      ".gltf",
+      ".glb"
+    ],
+    "geometry_source_role": "AUTHORED_INTERCHANGE_AND_BOOTSTRAP_INPUT",
+    "cooked_runtime_geometry": "VERSIONED_SHARNOU_NATIVE_GEOMETRY_PACKAGE",
+    "texture_source_input": ".ktx2",
+    "texture_pipeline_stages": [
+      "CONTAINER_VALIDATION",
+      "FORMAT_TRANSCODE_OR_SELECTION",
+      "MIP_AND_COLORSPACE_VALIDATION",
+      "ENGINE_RESOURCE_CREATION",
+      "GPU_UPLOAD"
+    ],
+    "cooked_runtime_texture": "VERSIONED_ENGINE_NATIVE_OR_GPU_NATIVE_COOKED_TEXTURE",
+    "raster_2d_ui": [
+      ".avif"
+    ],
+    "conditional_model_source_inputs": [
+      ".fbx",
+      ".obj"
+    ],
+    "model_source_adapter_requirement": "REGISTERED_SHARNOU_OWNED_IMPORTER_MUST_BE_INDEPENDENTLY_QUALIFIED",
+    "qualified_fbx_obj_importer_currently_established": false,
+    "preserve_original_sources": true,
+    "silent_conversion": false
   }
 }
