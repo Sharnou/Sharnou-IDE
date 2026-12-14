@@ -74,6 +74,11 @@ try {
     Write-Utf8NoBom $unicodeDigitPath ('{"value":' + $arabicIndicDigit + '}')
     Assert-Throws { Read-SharnouStrictJson -Path $unicodeDigitPath } 'JSON numbers must use ASCII digits only'
 
+    Write-Utf8NoBom $unicodeDigitPath ('{"value":1.' + $arabicIndicDigit + '}')
+    Assert-Throws { Read-SharnouStrictJson -Path $unicodeDigitPath } 'JSON fraction digits must use ASCII only'
+    Write-Utf8NoBom $unicodeDigitPath ('{"value":1e' + $arabicIndicDigit + '}')
+    Assert-Throws { Read-SharnouStrictJson -Path $unicodeDigitPath } 'JSON exponent digits must use ASCII only'
+
     foreach ($case in $badJsonCases) {
         $path = Join-Path $testRoot ($case.Name + '.json')
         Write-Utf8NoBom $path $case.Text
