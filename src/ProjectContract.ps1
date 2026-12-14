@@ -182,7 +182,8 @@ function Resolve-SharnouProjectRelativePath {
     $root = Get-SharnouCanonicalProjectRoot -ProjectRoot $ProjectRoot
     $nativeRelative = $RelativePath.Replace('/', [string][IO.Path]::DirectorySeparatorChar)
     $full = [IO.Path]::GetFullPath([IO.Path]::Combine($root, $nativeRelative))
-    $prefix = $root + [IO.Path]::DirectorySeparatorChar
+    $separator = [string][IO.Path]::DirectorySeparatorChar
+    $prefix = if ($root.EndsWith($separator, [StringComparison]::Ordinal)) { $root } else { $root + $separator }
     if (-not $full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
         throw ("Resolved path escapes the project root: {0}" -f $RelativePath)
     }
@@ -241,7 +242,8 @@ function Test-SharnouProjectV2 {
 
     $root = Get-SharnouCanonicalProjectRoot -ProjectRoot $ProjectRoot
     $manifestFull = [IO.Path]::GetFullPath($ManifestPath)
-    $rootPrefix = $root + [IO.Path]::DirectorySeparatorChar
+    $separator = [string][IO.Path]::DirectorySeparatorChar
+    $rootPrefix = if ($root.EndsWith($separator, [StringComparison]::Ordinal)) { $root } else { $root + $separator }
     if (-not $manifestFull.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
         throw "Project manifest must reside inside the project root."
     }
