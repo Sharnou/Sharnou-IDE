@@ -88,6 +88,18 @@ try {
     Write-Utf8NoBom $depthPath ((('[' * 10) + '0' + (']' * 10)))
     Assert-Throws { Read-SharnouStrictJson -Path $depthPath -MaximumDepth 4 } 'maximum nesting depth'
 
+
+    $schemaPath = Join-Path $script:repoRoot 'schemas/sharnou-project-v2.schema.json'
+    $schemaDocument = Read-SharnouStrictJson -Path $schemaPath -RequireObjectRoot
+    Assert-True ($schemaDocument['$schema'] -eq 'https://json-schema.org/draft/2020-12/schema') 'The tracked v2 JSON Schema must itself be valid strict JSON.'
+
+    # The mainline manifest is an explicitly recorded contract-drift fixture and must fail closed.
+    $mainlineDriftRoot = Join-Path $testRoot 'v2-mainline-drift'
+    [void][IO.Directory]::CreateDirectory($mainlineDriftRoot)
+    $mainlineDriftPath = Join-Path $mainlineDriftRoot 'honour-war.spp.json'
+    [IO.File]::Copy((Join-Path $script:repoRoot 'tests/fixtures/honour-war.project-v2.mainline-drift.json'),$mainlineDriftPath)
+    Assert-Throws { Test-SharnouProjectV2 -ManifestPath $mainlineDriftPath -ProjectRoot $mainlineDriftRoot } 'current mainline contract drift must not be coerced into the approved candidate contract'
+
     # Version-2 project candidate is validated by the IDE itself, not by Engine rejection.
     $v2Root = Join-Path $testRoot 'v2-valid'
     $v2Manifest = Copy-ProjectFixture -TargetRoot $v2Root
