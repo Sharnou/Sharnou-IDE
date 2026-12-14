@@ -214,6 +214,19 @@ function Get-SharnouSha256 {
     }
 }
 
+
+function Get-SharnouSha256Bytes {
+    param([Parameter(Mandatory = $true)][byte[]] $Bytes)
+
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $hash = $sha.ComputeHash($Bytes)
+        return ([BitConverter]::ToString($hash)).Replace('-', '').ToLowerInvariant()
+    } finally {
+        $sha.Dispose()
+    }
+}
+
 function Test-SharnouProjectV2 {
     [CmdletBinding()]
     param(
@@ -237,7 +250,7 @@ function Test-SharnouProjectV2 {
     Assert-SharnouAllowedFields -Value $manifest -Allowed $topAllowed -Label 'project manifest'
     Assert-SharnouRequiredFields -Value $manifest -Required @(
         'schema','canonical_identity','project','ide','engine','asset_format_policy',
-        'build_policy','project_schema_compatibility'
+        'build_policy','launch_contract','project_schema_compatibility'
     ) -Label 'project manifest'
 
     if ((Get-SharnouRequiredString -Value $manifest -Name 'schema' -Label 'project manifest') -cne $script:SharnouProjectSchemaV2) {
@@ -380,13 +393,40 @@ function Test-SharnouProjectV2 {
         (Get-SharnouRequiredString -Value $compat -Name 'legacy_import_schema' -Label 'project_schema_compatibility') -cne 'sharnou-project/1' -or
         (Get-SharnouRequiredString -Value $compat -Name 'legacy_migration' -Label 'project_schema_compatibility') -cne 'EXPLICIT_DETERMINISTIC_NON_DESTRUCTIVE_V1_TO_V2' -or
         (Get-SharnouRequiredString -Value $compat -Name 'bytecode_schema' -Label 'project_schema_compatibility') -cne 'sharnou-bytecode/1' -or
-        (Get-SharnouRequiredString -Value $compat -Name 'migration_implementation_status' -Label 'project_schema_compatibility') -notin @('NOT_QUALIFIED','IMPLEMENTED_NOT_QUALIFIED','ACCEPTED')) {
+        (Get-SharnouRequiredString -Value $compat -Name 'migration_implementation_status' -Label 'project_schema_compatibility') -notin @('NOT_QUALIFIED','IMPLEMENTED_NOT_QUALIFIED')) {
         throw "Project schema compatibility policy is unsupported."
     }
     Assert-SharnouBoolean -Value $compat -Name 'preserve_original' -Expected $true -Label 'project_schema_compatibility'
     Assert-SharnouBoolean -Value $compat -Name 'reject_unknown_major_versions' -Expected $true -Label 'project_schema_compatibility'
     Assert-SharnouBoolean -Value $compat -Name 'silent_coercion' -Expected $false -Label 'project_schema_compatibility'
     Assert-SharnouBoolean -Value $compat -Name 'bytecode_is_separate_contract' -Expected $true -Label 'project_schema_compatibility'
+
+    if ($manifest.ContainsKey('movement')) {
+        if ($manifest['movement'] -isnot [string] -or [string]::IsNullOrWhiteSpace([string]$manifest['movement'])) {
+            throw "movement must be a non-empty string when present."
+        }
+    }
+
+    if ($manifest.ContainsKey('automation')) {
+        $automation = $manifest['automation']
+        Assert-SharnouJsonObject -Value $automation -Label 'automation'
+        Assert-SharnouAllowedFields -Value $automation -Allowed @('automatic_jobs','automatic_legacy_ide_metadata_conversion','automatic_engine_handoff','daily_background_updates') -Label 'automation'
+        Assert-SharnouRequiredFields -Value $automation -Required @('automatic_jobs','automatic_legacy_ide_metadata_conversion','automatic_engine_handoff','daily_background_updates') -Label 'automation'
+        foreach ($name in @('automatic_jobs','automatic_legacy_ide_metadata_conversion','automatic_engine_handoff','daily_background_updates')) {
+            if ($automation[$name] -isnot [bool]) { throw ("automation.{0} must be a boolean." -f $name) }
+        }
+    }
+
+    if ($manifest.ContainsKey('migration_metadata')) {
+        $migrationMetadata = $manifest['migration_metadata']
+        Assert-SharnouJsonObject -Value $migrationMetadata -Label 'migration_metadata'
+        Assert-SharnouAllowedFields -Value $migrationMetadata -Allowed @('imported_schema','legacy_content_pipeline') -Label 'migration_metadata'
+        Assert-SharnouRequiredFields -Value $migrationMetadata -Required @('imported_schema','legacy_content_pipeline') -Label 'migration_metadata'
+        if ((Get-SharnouRequiredString -Value $migrationMetadata -Name 'imported_schema' -Label 'migration_metadata') -cne 'sharnou-project/1') {
+            throw "migration_metadata.imported_schema is unsupported."
+        }
+        [void](Get-SharnouStringArray -Value $migrationMetadata -Name 'legacy_content_pipeline' -Label 'migration_metadata')
+    }
 
     if ($manifest.ContainsKey('launch_contract')) {
         $launch = $manifest['launch_contract']
@@ -504,6 +544,29 @@ function Convert-SharnouProjectV1ToV2 {
     )) {
         Assert-SharnouJsonObject -Value $entry.Value -Label $entry.Name
         Assert-SharnouAllowedFields -Value $entry.Value -Allowed $entry.Allowed -Label $entry.Name
+    }
+
+    Assert-SharnouRequiredFields -Value $identity -Required @('project_id','project_name','repository') -Label 'legacy canonical_identity'
+    Assert-SharnouRequiredFields -Value $project -Required @('id','name','genre') -Label 'legacy project'
+    Assert-SharnouRequiredFields -Value $oldIde -Required @('id','repository','mode') -Label 'legacy ide'
+    Assert-SharnouRequiredFields -Value $oldEngine -Required @('id','name','source_repository','runtime_relative') -Label 'legacy engine'
+    Assert-SharnouRequiredFields -Value $oldMigration -Required @('automatic_project_conversion','target','reject_non_sharnou_runtime_control') -Label 'legacy ide_migration'
+    Assert-SharnouRequiredFields -Value $oldVisual -Required @('generated_raster_format','accepted_generated_raster_formats','rejected_generated_raster_formats') -Label 'legacy visual_format_policy'
+    Assert-SharnouBoolean -Value $oldMigration -Name 'automatic_project_conversion' -Expected $true -Label 'legacy ide_migration'
+    Assert-SharnouBoolean -Value $oldMigration -Name 'reject_non_sharnou_runtime_control' -Expected $true -Label 'legacy ide_migration'
+    if ((Get-SharnouRequiredString -Value $oldMigration -Name 'target' -Label 'legacy ide_migration') -cne 'Sharnou-IDE SPP') {
+        throw "Legacy migration target is unsupported."
+    }
+    if ((Get-SharnouRequiredString -Value $project -Name 'name' -Label 'legacy project') -cne 'Honour War' -or
+        (Get-SharnouRequiredString -Value $identity -Name 'project_name' -Label 'legacy canonical_identity') -cne 'Honour War') {
+        throw "Legacy project name is not the canonical Honour War name."
+    }
+    [void](Get-SharnouRequiredString -Value $project -Name 'genre' -Label 'legacy project')
+    [void](Get-SharnouRequiredString -Value $oldEngine -Name 'name' -Label 'legacy engine')
+    [void](Get-SharnouRequiredString -Value $oldEngine -Name 'source_repository' -Label 'legacy engine')
+    $rejectedRaster = Get-SharnouStringArray -Value $oldVisual -Name 'rejected_generated_raster_formats' -Label 'legacy visual_format_policy'
+    if ($rejectedRaster.Count -eq 0 -or @($rejectedRaster) -ccontains '.avif') {
+        throw "Legacy rejected-raster policy is malformed."
     }
 
     $projectId = Get-SharnouRequiredString -Value $identity -Name 'project_id' -Label 'legacy canonical_identity'
@@ -664,7 +727,7 @@ function Convert-SharnouProjectV1ToV2 {
     }
 
     $sourceSha = Get-SharnouSha256 -Path $sourcePath
-    $outputSha = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($v2Bytes))).Replace('-','').ToLowerInvariant()
+    $outputSha = Get-SharnouSha256Bytes -Bytes $v2Bytes
     $receipt = [ordered]@{
         schema = 'sharnou-project-migration-receipt/1'
         migration_version = $script:SharnouProjectMigrationVersion
