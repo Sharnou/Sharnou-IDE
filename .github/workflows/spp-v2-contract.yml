@@ -22,3 +22,7 @@ jobs:
       - name: Run strict JSON, v2 contract and v1 migration corpus
         shell: powershell
         run: .\ci\test-sharnou-project-contract.ps1
+
+      - name: Run deterministic SPP compiler and adversarial grammar corpus
+        shell: powershell
+        run: .\ci\test-sharnou-spp-compiler.ps1
