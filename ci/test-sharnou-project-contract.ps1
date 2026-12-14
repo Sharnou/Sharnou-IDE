@@ -187,7 +187,7 @@ try {
         Write-Warning ("Junction creation unavailable on this runner; reparse-point runtime test deferred: {0}" -f $_.Exception.Message)
     }
 
-    Write-Host ("PASS: SPP project contract tests — {0} assertions, 0 failures." -f $assertions)
+    Write-Host ("PASS: SPP project contract tests - {0} assertions, 0 failures." -f $assertions)
     exit 0
 }
 finally {
