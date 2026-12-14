@@ -39,7 +39,7 @@ function Assert-SharnouRequiredFields {
         [Parameter(Mandatory = $true)][string] $Label
     )
     foreach ($name in $Required) {
-        if (-not $Value.Contains($name)) {
+        if (-not $Value.ContainsKey($name)) {
             throw ("{0} is missing required field '{1}'." -f $Label, $name)
         }
     }
@@ -51,7 +51,7 @@ function Get-SharnouRequiredString {
         [Parameter(Mandatory = $true)][string] $Name,
         [Parameter(Mandatory = $true)][string] $Label
     )
-    if (-not $Value.Contains($Name)) {
+    if (-not $Value.ContainsKey($Name)) {
         throw ("{0}.{1} is required." -f $Label, $Name)
     }
     $item = $Value[$Name]
@@ -389,7 +389,7 @@ function Test-SharnouProjectV2 {
     Assert-SharnouBoolean -Value $compat -Name 'silent_coercion' -Expected $false -Label 'project_schema_compatibility'
     Assert-SharnouBoolean -Value $compat -Name 'bytecode_is_separate_contract' -Expected $true -Label 'project_schema_compatibility'
 
-    if ($manifest.Contains('launch_contract')) {
+    if ($manifest.ContainsKey('launch_contract')) {
         $launch = $manifest['launch_contract']
         Assert-SharnouJsonObject -Value $launch -Label 'launch_contract'
         Assert-SharnouAllowedFields -Value $launch -Allowed @(
@@ -415,7 +415,7 @@ function Test-SharnouProjectV2 {
         Assert-SharnouUniqueStringArray -Items $gates -Label 'launch_contract.implementation_gates'
     }
 
-    if ($manifest.Contains('generation')) {
+    if ($manifest.ContainsKey('generation')) {
         $generation = $manifest['generation']
         Assert-SharnouJsonObject -Value $generation -Label 'generation'
         Assert-SharnouAllowedFields -Value $generation -Allowed @('mode','source','domains','output') -Label 'generation'
@@ -696,7 +696,7 @@ function Convert-SharnouProjectV1ToV2 {
     try {
         [IO.File]::WriteAllBytes($outputStage, $v2Bytes)
         [IO.File]::WriteAllBytes($receiptStage, $receiptBytes)
-        if (Test-Path -LiteralPath $outputPath -or Test-Path -LiteralPath $receiptPath) {
+        if ((Test-Path -LiteralPath $outputPath) -or (Test-Path -LiteralPath $receiptPath)) {
             throw "Migration output or receipt appeared during staging; refusing to overwrite."
         }
         [IO.File]::Move($outputStage, $outputPath)
