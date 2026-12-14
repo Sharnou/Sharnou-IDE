@@ -18,6 +18,8 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+. (Join-Path $PSScriptRoot 'ProjectContract.ps1')
+
 if ([string]::IsNullOrWhiteSpace($ProjectRoot)) {
     $ProjectRoot = (Get-Location).Path
 }
@@ -28,8 +30,6 @@ $nativeCompilerBridge = Join-Path $ideRepositoryRoot 'toolchain/Invoke-SharnouCo
 $compiler = Join-Path $PSScriptRoot 'Compile-Spp.ps1'
 $converter = Join-Path $PSScriptRoot 'Convert-All-IDE-Projects.ps1'
 $manifest = Join-Path $ProjectRoot 'Tools/SharnouIDE/honour-war.spp.json'
-
-. (Join-Path $PSScriptRoot 'ProjectContract.ps1')
 
 function Get-SelectedSppSource {
     param([string]$RequestedSource,[string]$Root)
