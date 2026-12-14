@@ -1,5 +1,6 @@
+// sppVersion: 1
 // Honour War startup authoring program
+project_bind honour-war
 actor_spawn player
 set_pos 0 1 0
 bind_mesh character_mesh
-texture_avif assets/characters/player.avif
