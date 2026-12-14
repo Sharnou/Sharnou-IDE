@@ -54,7 +54,7 @@ try {
     Assert-True ($parsed.ContainsKey('a') -and $parsed.ContainsKey('A')) 'JSON object member names are case-sensitive.'
     Assert-True ([bool]$parsed['A']) 'JSON boolean must remain a boolean.'
     Assert-True ($parsed['nested'].Length -eq 3) 'JSON arrays must preserve all elements.'
-    Assert-True ($parsed['text'].Contains([char]0xD83D)) 'Valid UTF-16 surrogate pair must be retained.'
+    Assert-True ($parsed['text'].IndexOf([char]0xD83D) -ge 0) 'Valid UTF-16 surrogate pair must be retained.'
 
     $badJsonCases = @(
         @{ Name='duplicate-key'; Text='{"a":1,"a":2}' },
@@ -143,8 +143,8 @@ try {
     $migratedBytes2 = [IO.File]::ReadAllBytes((Join-Path $migrationRoot2 'project/honour-war.v2.json'))
     $receiptBytes1 = [IO.File]::ReadAllBytes((Join-Path $migrationRoot1 'project/honour-war.migration-receipt.json'))
     $receiptBytes2 = [IO.File]::ReadAllBytes((Join-Path $migrationRoot2 'project/honour-war.migration-receipt.json'))
-    Assert-True ([Linq.Enumerable]::SequenceEqual([byte[]]$migratedBytes1,[byte[]]$migratedBytes2)) 'Identical v1 source must yield byte-identical v2 output across workspaces.'
-    Assert-True ([Linq.Enumerable]::SequenceEqual([byte[]]$receiptBytes1,[byte[]]$receiptBytes2)) 'Identical v1 source must yield byte-identical migration receipts across workspaces.'
+    Assert-True ((Get-SharnouSha256 -Path (Join-Path $migrationRoot1 'project/honour-war.v2.json')) -ceq (Get-SharnouSha256 -Path (Join-Path $migrationRoot2 'project/honour-war.v2.json'))) 'Identical v1 source must yield byte-identical v2 output across workspaces.'
+    Assert-True ((Get-SharnouSha256 -Path (Join-Path $migrationRoot1 'project/honour-war.migration-receipt.json')) -ceq (Get-SharnouSha256 -Path (Join-Path $migrationRoot2 'project/honour-war.migration-receipt.json'))) 'Identical v1 source must yield byte-identical migration receipts across workspaces.'
 
     $preserveRoot = Join-Path $testRoot 'migration-preserve'
     [void][IO.Directory]::CreateDirectory((Join-Path $preserveRoot 'protocol'))
