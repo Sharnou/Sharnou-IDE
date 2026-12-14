@@ -69,6 +69,11 @@ try {
         @{ Name='unpaired-surrogate'; Text='{"a":"\uD800"}' },
         @{ Name='trailing-data'; Text='{"a":1}false' }
     )
+    $arabicIndicDigit = [string][char]0x0661
+    $unicodeDigitPath = Join-Path $testRoot 'unicode-digit.json'
+    Write-Utf8NoBom $unicodeDigitPath ('{"value":' + $arabicIndicDigit + '}')
+    Assert-Throws { Read-SharnouStrictJson -Path $unicodeDigitPath } 'JSON numbers must use ASCII digits only'
+
     foreach ($case in $badJsonCases) {
         $path = Join-Path $testRoot ($case.Name + '.json')
         Write-Utf8NoBom $path $case.Text
