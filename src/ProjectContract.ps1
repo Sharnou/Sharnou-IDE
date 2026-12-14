@@ -237,9 +237,12 @@ function Test-SharnouProjectV2 {
 
     $root = Get-SharnouCanonicalProjectRoot -ProjectRoot $ProjectRoot
     $manifestFull = [IO.Path]::GetFullPath($ManifestPath)
-    if (-not $manifestFull.StartsWith(($root + [IO.Path]::DirectorySeparatorChar), [StringComparison]::OrdinalIgnoreCase)) {
+    $rootPrefix = $root + [IO.Path]::DirectorySeparatorChar
+    if (-not $manifestFull.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
         throw "Project manifest must reside inside the project root."
     }
+    $manifestRelative = $manifestFull.Substring($rootPrefix.Length).Replace([IO.Path]::DirectorySeparatorChar, '/')
+    $manifestFull = Resolve-SharnouProjectRelativePath -ProjectRoot $root -RelativePath $manifestRelative -RequireExistingFile
     $manifest = Read-SharnouStrictJson -Path $manifestFull -RequireObjectRoot
 
     $topAllowed = @(
