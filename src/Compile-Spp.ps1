@@ -233,6 +233,7 @@ try {
     throw 'SPP source is not valid UTF-8.'
 }
 if ($sourceText.Contains([string][char]13)) { throw 'SPP source must use LF line endings only.' }
+if ($sourceText.Contains([string][char]0xFEFF)) { throw 'SPP source rejects embedded Unicode BOM characters.' }
 if (-not $sourceText.EndsWith([string][char]10, [StringComparison]::Ordinal)) {
     throw 'SPP source must end with exactly one LF newline.'
 }
@@ -241,6 +242,7 @@ if ($sourceText.EndsWith(([string][char]10 + [string][char]10), [StringCompariso
 }
 
 $lines = $sourceText.Split([char]10)
+if ($lines.Length -gt 100000) { throw 'SPP source exceeds the 100,000-line contract limit.' }
 $headerSeen = $false
 $commands = New-Object 'System.Collections.Generic.List[object]'
 $assetReferences = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
@@ -250,6 +252,7 @@ $projectBindCount = 0
 for ($lineIndex = 0; $lineIndex -lt $lines.Length; $lineIndex++) {
     $lineNumber = $lineIndex + 1
     $line = [string]$lines[$lineIndex]
+    if ($line.Length -gt 16384) { throw ("SPP line {0} exceeds the 16 Ki-character limit." -f $lineNumber) }
 
     if (-not $headerSeen) {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
