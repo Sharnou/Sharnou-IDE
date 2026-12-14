@@ -39,7 +39,7 @@ function Assert-SharnouRequiredFields {
         [Parameter(Mandatory = $true)][string] $Label
     )
     foreach ($name in $Required) {
-        if (-not $Value.ContainsKey($name)) {
+        if (-not $Value.Contains($name)) {
             throw ("{0} is missing required field '{1}'." -f $Label, $name)
         }
     }
@@ -51,7 +51,7 @@ function Get-SharnouRequiredString {
         [Parameter(Mandatory = $true)][string] $Name,
         [Parameter(Mandatory = $true)][string] $Label
     )
-    if (-not $Value.ContainsKey($Name)) {
+    if (-not $Value.Contains($Name)) {
         throw ("{0}.{1} is required." -f $Label, $Name)
     }
     $item = $Value[$Name]
@@ -117,7 +117,7 @@ function Assert-SharnouUniqueStringArray {
         [Parameter(Mandatory = $true)][string[]] $Items,
         [Parameter(Mandatory = $true)][string] $Label
     )
-    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     foreach ($item in $Items) {
         if (-not $seen.Add($item)) {
             throw ("{0} contains duplicate value '{1}'." -f $Label, $item)
