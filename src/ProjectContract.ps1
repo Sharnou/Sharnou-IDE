@@ -68,7 +68,7 @@ function Assert-SharnouBoolean {
         [Parameter(Mandatory = $true)][bool] $Expected,
         [Parameter(Mandatory = $true)][string] $Label
     )
-    if (-not $Value.Contains($Name) -or $Value[$Name] -isnot [bool] -or [bool]$Value[$Name] -ne $Expected) {
+    if (-not $Value.ContainsKey($Name) -or $Value[$Name] -isnot [bool] -or [bool]$Value[$Name] -ne $Expected) {
         throw ("{0}.{1} must be boolean {2}." -f $Label, $Name, $Expected.ToString().ToLowerInvariant())
     }
 }
@@ -79,7 +79,7 @@ function Get-SharnouStringArray {
         [Parameter(Mandatory = $true)][string] $Name,
         [Parameter(Mandatory = $true)][string] $Label
     )
-    if (-not $Value.Contains($Name)) {
+    if (-not $Value.ContainsKey($Name)) {
         throw ("{0}.{1} is required." -f $Label, $Name)
     }
     $items = $Value[$Name]
