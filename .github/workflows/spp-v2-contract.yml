@@ -1,0 +1,24 @@
+name: Sharnou IDE SPP v2 Contract
+
+on:
+  push:
+    branches:
+      - work/ide-spp-v2-*
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  project-contract:
+    name: Windows PowerShell 5.1 strict SPP contract tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout exact candidate
+        uses: actions/checkout@v4
+
+      - name: Run strict JSON, v2 contract and v1 migration corpus
+        shell: powershell
+        run: .\ci\test-sharnou-project-contract.ps1
