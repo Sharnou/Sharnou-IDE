@@ -1,0 +1,473 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sharnou.dev/schemas/project/sharnou-project-2.json",
+  "title": "Sharnou Project Protocol v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "canonical_identity",
+    "project",
+    "ide",
+    "engine",
+    "asset_format_policy",
+    "build_policy",
+    "launch_contract",
+    "project_schema_compatibility"
+  ],
+  "properties": {
+    "schema": {
+      "const": "sharnou-project/2"
+    },
+    "canonical_identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_id",
+        "project_name",
+        "repository",
+        "canonical"
+      ],
+      "properties": {
+        "project_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "project_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "repository": {
+          "type": "string",
+          "format": "uri"
+        },
+        "canonical": {
+          "const": true
+        }
+      }
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "genre"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "genre": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ide": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "repository",
+        "mode"
+      ],
+      "properties": {
+        "id": {
+          "const": "Sharnou-IDE"
+        },
+        "repository": {
+          "const": "https://github.com/Sharnou/Sharnou-IDE"
+        },
+        "mode": {
+          "const": "optional-authoring-client"
+        }
+      }
+    },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "repository",
+        "mode",
+        "runtime_candidates"
+      ],
+      "properties": {
+        "id": {
+          "const": "SharnouEngine"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "repository": {
+          "const": "https://github.com/Sharnou/Sharnou-Engine"
+        },
+        "mode": {
+          "const": "authoritative-game-runtime"
+        },
+        "runtime_candidates": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?!/)(?!.*(?:^|/|\\\\)\\.\\.(?:/|\\\\|$))(?![A-Za-z]:).+$"
+          }
+        }
+      }
+    },
+    "asset_format_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_geometry_formats",
+        "source_texture_formats",
+        "source_geometry_role",
+        "source_texture_role",
+        "cooked_runtime_geometry",
+        "cooked_runtime_texture",
+        "texture_pipeline_stages",
+        "runtime_2d_formats",
+        "runtime_raster_format",
+        "avif_scope",
+        "conditional_source_model_intake",
+        "source_model_adapter_requirement",
+        "qualified_fbx_obj_importer_currently_established",
+        "source_asset_intake",
+        "unknown_input",
+        "preserve_original_sources",
+        "silent_conversion",
+        "glTF_ktx2_extension"
+      ],
+      "properties": {
+        "source_geometry_formats": {
+          "const": [
+            ".gltf",
+            ".glb"
+          ]
+        },
+        "source_texture_formats": {
+          "const": [
+            ".ktx2"
+          ]
+        },
+        "source_geometry_role": {
+          "const": "AUTHORED_INTERCHANGE_AND_BOOTSTRAP_INPUT"
+        },
+        "source_texture_role": {
+          "const": "CANONICAL_3D_TEXTURE_INPUT_AND_COOK_CONTAINER"
+        },
+        "cooked_runtime_geometry": {
+          "const": "VERSIONED_SHARNOU_NATIVE_GEOMETRY_PACKAGE"
+        },
+        "cooked_runtime_texture": {
+          "const": "VERSIONED_ENGINE_NATIVE_OR_GPU_NATIVE_COOKED_TEXTURE"
+        },
+        "texture_pipeline_stages": {
+          "const": [
+            "CONTAINER_VALIDATION",
+            "FORMAT_TRANSCODE_OR_SELECTION",
+            "MIP_AND_COLORSPACE_VALIDATION",
+            "ENGINE_RESOURCE_CREATION",
+            "GPU_UPLOAD"
+          ]
+        },
+        "runtime_2d_formats": {
+          "const": [
+            ".avif"
+          ]
+        },
+        "runtime_raster_format": {
+          "const": ".avif"
+        },
+        "avif_scope": {
+          "const": [
+            "RASTER",
+            "2D",
+            "UI"
+          ]
+        },
+        "conditional_source_model_intake": {
+          "const": [
+            ".fbx",
+            ".obj"
+          ]
+        },
+        "source_model_adapter_requirement": {
+          "const": "REGISTERED_SHARNOU_OWNED_IMPORTER_MUST_BE_INDEPENDENTLY_QUALIFIED"
+        },
+        "qualified_fbx_obj_importer_currently_established": {
+          "const": false
+        },
+        "source_asset_intake": {
+          "const": "registered-format-adapters-only"
+        },
+        "unknown_input": {
+          "const": "preserve-for-inspection-only"
+        },
+        "preserve_original_sources": {
+          "const": true
+        },
+        "silent_conversion": {
+          "const": false
+        },
+        "glTF_ktx2_extension": {
+          "const": "KHR_texture_basisu"
+        }
+      }
+    },
+    "build_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "network_downloads",
+        "external_tool_bootstrap",
+        "external_ide_authoring",
+        "forbidden"
+      ],
+      "properties": {
+        "network_downloads": {
+          "const": false
+        },
+        "external_tool_bootstrap": {
+          "const": false
+        },
+        "external_ide_authoring": {
+          "const": false
+        },
+        "forbidden": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "allOf": [
+            {
+              "contains": {
+                "const": "Visual Studio"
+              }
+            },
+            {
+              "contains": {
+                "const": "MSBuild"
+              }
+            },
+            {
+              "contains": {
+                "const": "Windows SDK"
+              }
+            },
+            {
+              "contains": {
+                "const": "CMake"
+              }
+            },
+            {
+              "contains": {
+                "const": "vcpkg"
+              }
+            },
+            {
+              "contains": {
+                "const": "Unity"
+              }
+            },
+            {
+              "contains": {
+                "const": "Unreal Engine"
+              }
+            },
+            {
+              "contains": {
+                "const": "external programming-tool downloads"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "movement": {
+      "type": "string",
+      "minLength": 1
+    },
+    "automation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "automatic_jobs",
+        "automatic_legacy_ide_metadata_conversion",
+        "automatic_engine_handoff",
+        "daily_background_updates"
+      ],
+      "properties": {
+        "automatic_jobs": {
+          "type": "boolean"
+        },
+        "automatic_legacy_ide_metadata_conversion": {
+          "type": "boolean"
+        },
+        "automatic_engine_handoff": {
+          "type": "boolean"
+        },
+        "daily_background_updates": {
+          "type": "boolean"
+        }
+      }
+    },
+    "generation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "source",
+        "domains",
+        "output"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "domains": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "output": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "launch_contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "development_entrypoint",
+        "direct_engine_launch_required",
+        "local_folder_workspace_required",
+        "ide_required_for_engine_launch",
+        "player_entrypoint",
+        "player_entrypoint_requires_engine_or_ide",
+        "qualification_status",
+        "implementation_gates"
+      ],
+      "properties": {
+        "development_entrypoint": {
+          "const": "SharnouEngine.exe"
+        },
+        "direct_engine_launch_required": {
+          "const": true
+        },
+        "local_folder_workspace_required": {
+          "const": true
+        },
+        "ide_required_for_engine_launch": {
+          "const": false
+        },
+        "player_entrypoint": {
+          "const": "HonourWar.exe"
+        },
+        "player_entrypoint_requires_engine_or_ide": {
+          "const": false
+        },
+        "qualification_status": {
+          "const": "TARGET_NOT_YET_QUALIFIED"
+        },
+        "implementation_gates": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "project_schema_compatibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "canonical_new_project_schema",
+        "legacy_import_schema",
+        "legacy_migration",
+        "preserve_original",
+        "reject_unknown_major_versions",
+        "silent_coercion",
+        "bytecode_schema",
+        "bytecode_is_separate_contract",
+        "migration_implementation_status"
+      ],
+      "properties": {
+        "canonical_new_project_schema": {
+          "const": "sharnou-project/2"
+        },
+        "legacy_import_schema": {
+          "const": "sharnou-project/1"
+        },
+        "legacy_migration": {
+          "const": "EXPLICIT_DETERMINISTIC_NON_DESTRUCTIVE_V1_TO_V2"
+        },
+        "preserve_original": {
+          "const": true
+        },
+        "reject_unknown_major_versions": {
+          "const": true
+        },
+        "silent_coercion": {
+          "const": false
+        },
+        "bytecode_schema": {
+          "const": "sharnou-bytecode/1"
+        },
+        "bytecode_is_separate_contract": {
+          "const": true
+        },
+        "migration_implementation_status": {
+          "enum": [
+            "NOT_QUALIFIED",
+            "IMPLEMENTED_NOT_QUALIFIED"
+          ]
+        }
+      }
+    },
+    "migration_metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "imported_schema",
+        "legacy_content_pipeline"
+      ],
+      "properties": {
+        "imported_schema": {
+          "const": "sharnou-project/1"
+        },
+        "legacy_content_pipeline": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
