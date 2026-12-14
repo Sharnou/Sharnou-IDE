@@ -136,6 +136,10 @@ function Get-SharnouCanonicalProjectRoot {
     if (($rootAttributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
         throw "Project root cannot be a symbolic link or reparse point: $root"
     }
+    $volumeRoot = [IO.Path]::GetPathRoot($root)
+    if ([string]::Equals($root, $volumeRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        return $volumeRoot
+    }
     return $root.TrimEnd([char[]]@([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar))
 }
 
