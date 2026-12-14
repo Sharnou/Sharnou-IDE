@@ -40,7 +40,7 @@ function ConvertTo-SppDeterministicJson {
 
 function Get-SppTokens {
     param(
-        [Parameter(Mandatory = $true)][string] $Line,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string] $Line,
         [Parameter(Mandatory = $true)][int] $LineNumber
     )
 
