@@ -26,7 +26,7 @@ $receiptPath = Join-Path $fixture 'Build/Runtime/honour-war.sppc.receipt.json'
 function Invoke-PowerShellScript {
     param([string]$ScriptPath,[string[]]$Arguments)
     $powerShellPath = Join-Path $PSHOME 'powershell.exe'
-    & $powerShellPath -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $ScriptPath @Arguments
+    & $powerShellPath -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $ScriptPath @Arguments 2>&1 | Out-Host
     return [int]$LASTEXITCODE
 }
 
