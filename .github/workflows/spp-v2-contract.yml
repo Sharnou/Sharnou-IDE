@@ -26,3 +26,7 @@ jobs:
       - name: Run deterministic SPP compiler and adversarial grammar corpus
         shell: powershell
         run: .\ci\test-sharnou-spp-compiler.ps1
+
+      - name: Verify IDE validation, explicit migration and compilation paths
+        shell: powershell
+        run: .\ci\test-sharnou-ide-paths.ps1
