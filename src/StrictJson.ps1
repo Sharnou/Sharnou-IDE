@@ -126,6 +126,13 @@ function Read-SharnouJsonString {
     Throw-SharnouJsonError -State $State -Message "Unterminated JSON string."
 }
 
+
+function Test-SharnouJsonAsciiDigit {
+    param([Parameter(Mandatory = $true)][char] $Character)
+    $code = [int]$Character
+    return ($code -ge 48 -and $code -le 57)
+}
+
 function Read-SharnouJsonNumber {
     param([Parameter(Mandatory = $true)][object] $State)
 
@@ -139,10 +146,10 @@ function Read-SharnouJsonNumber {
 
     if ([char]$State.Text[$State.Index] -eq '0') {
         $State.Index = [int]$State.Index + 1
-        if ($State.Index -lt $State.Text.Length -and [char]::IsDigit([char]$State.Text[$State.Index])) {
+        if ($State.Index -lt $State.Text.Length -and (Test-SharnouJsonAsciiDigit -Character ([char]$State.Text[$State.Index]))) {
             Throw-SharnouJsonError -State $State -Message "Leading zero in JSON number."
         }
-    } elseif ([char]$State.Text[$State.Index] -ge '1' -and [char]$State.Text[$State.Index] -le '9') {
+    } elseif ([int][char]$State.Text[$State.Index] -ge 49 -and [int][char]$State.Text[$State.Index] -le 57) {
         while ($State.Index -lt $State.Text.Length -and [char]::IsDigit([char]$State.Text[$State.Index])) {
             $State.Index = [int]$State.Index + 1
         }
