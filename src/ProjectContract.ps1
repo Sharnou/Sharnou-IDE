@@ -163,8 +163,7 @@ function Resolve-SharnouProjectRelativePath {
 
     $decoded = [Uri]::UnescapeDataString($RelativePath)
     if ($decoded -match '(^|[\\/])\.\.([\\/]|$)' -or
-        $decoded.Contains('\') -and $RelativePath.Contains('%5c') -or
-        $decoded.Contains('/') -and $RelativePath.Contains('%2f') -or
+        $RelativePath -match '(?i)%2f|%5c|%2e|%3a' -or
         $decoded -match '^[A-Za-z]:') {
         throw ("Encoded path traversal or root syntax is forbidden: {0}" -f $RelativePath)
     }
