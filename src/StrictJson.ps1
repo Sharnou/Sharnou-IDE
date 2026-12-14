@@ -150,7 +150,7 @@ function Read-SharnouJsonNumber {
             Throw-SharnouJsonError -State $State -Message "Leading zero in JSON number."
         }
     } elseif ([int][char]$State.Text[$State.Index] -ge 49 -and [int][char]$State.Text[$State.Index] -le 57) {
-        while ($State.Index -lt $State.Text.Length -and [char]::IsDigit([char]$State.Text[$State.Index])) {
+        while ($State.Index -lt $State.Text.Length -and (Test-SharnouJsonAsciiDigit -Character ([char]$State.Text[$State.Index]))) {
             $State.Index = [int]$State.Index + 1
         }
     } else {
@@ -159,10 +159,10 @@ function Read-SharnouJsonNumber {
 
     if ($State.Index -lt $State.Text.Length -and [char]$State.Text[$State.Index] -eq '.') {
         $State.Index = [int]$State.Index + 1
-        if ($State.Index -ge $State.Text.Length -or -not [char]::IsDigit([char]$State.Text[$State.Index])) {
+        if ($State.Index -ge $State.Text.Length -or -not (Test-SharnouJsonAsciiDigit -Character ([char]$State.Text[$State.Index]))) {
             Throw-SharnouJsonError -State $State -Message "Fractional component must contain at least one digit."
         }
-        while ($State.Index -lt $State.Text.Length -and [char]::IsDigit([char]$State.Text[$State.Index])) {
+        while ($State.Index -lt $State.Text.Length -and (Test-SharnouJsonAsciiDigit -Character ([char]$State.Text[$State.Index]))) {
             $State.Index = [int]$State.Index + 1
         }
     }
@@ -174,10 +174,10 @@ function Read-SharnouJsonNumber {
             ([char]$State.Text[$State.Index] -eq '+' -or [char]$State.Text[$State.Index] -eq '-')) {
             $State.Index = [int]$State.Index + 1
         }
-        if ($State.Index -ge $State.Text.Length -or -not [char]::IsDigit([char]$State.Text[$State.Index])) {
+        if ($State.Index -ge $State.Text.Length -or -not (Test-SharnouJsonAsciiDigit -Character ([char]$State.Text[$State.Index]))) {
             Throw-SharnouJsonError -State $State -Message "Exponent must contain at least one digit."
         }
-        while ($State.Index -lt $State.Text.Length -and [char]::IsDigit([char]$State.Text[$State.Index])) {
+        while ($State.Index -lt $State.Text.Length -and (Test-SharnouJsonAsciiDigit -Character ([char]$State.Text[$State.Index]))) {
             $State.Index = [int]$State.Index + 1
         }
     }
@@ -324,7 +324,7 @@ function Read-SharnouJsonValue {
     if ($ch -eq '"') {
         return (Read-SharnouJsonString -State $State)
     }
-    if ($ch -eq '-' -or [char]::IsDigit($ch)) {
+    if ($ch -eq '-' -or (Test-SharnouJsonAsciiDigit -Character $ch)) {
         return (Read-SharnouJsonNumber -State $State)
     }
 
