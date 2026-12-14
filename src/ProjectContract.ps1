@@ -21,7 +21,7 @@ function Assert-SharnouJsonObject {
 
 function Assert-SharnouAllowedFields {
     param(
-        [Parameter(Mandatory = $true)][System.Collections.IDictionary] $Value,
+        [Parameter(Mandatory = $true)][System.Collections.Generic.Dictionary[string, object]] $Value,
         [Parameter(Mandatory = $true)][string[]] $Allowed,
         [Parameter(Mandatory = $true)][string] $Label
     )
@@ -34,12 +34,12 @@ function Assert-SharnouAllowedFields {
 
 function Assert-SharnouRequiredFields {
     param(
-        [Parameter(Mandatory = $true)][System.Collections.IDictionary] $Value,
+        [Parameter(Mandatory = $true)][System.Collections.Generic.Dictionary[string, object]] $Value,
         [Parameter(Mandatory = $true)][string[]] $Required,
         [Parameter(Mandatory = $true)][string] $Label
     )
     foreach ($name in $Required) {
-        if (-not $Value.Contains($name)) {
+        if (-not $Value.ContainsKey($name)) {
             throw ("{0} is missing required field '{1}'." -f $Label, $name)
         }
     }
@@ -47,11 +47,11 @@ function Assert-SharnouRequiredFields {
 
 function Get-SharnouRequiredString {
     param(
-        [Parameter(Mandatory = $true)][System.Collections.IDictionary] $Value,
+        [Parameter(Mandatory = $true)][System.Collections.Generic.Dictionary[string, object]] $Value,
         [Parameter(Mandatory = $true)][string] $Name,
         [Parameter(Mandatory = $true)][string] $Label
     )
-    if (-not $Value.Contains($Name)) {
+    if (-not $Value.ContainsKey($Name)) {
         throw ("{0}.{1} is required." -f $Label, $Name)
     }
     $item = $Value[$Name]
@@ -63,7 +63,7 @@ function Get-SharnouRequiredString {
 
 function Assert-SharnouBoolean {
     param(
-        [Parameter(Mandatory = $true)][System.Collections.IDictionary] $Value,
+        [Parameter(Mandatory = $true)][System.Collections.Generic.Dictionary[string, object]] $Value,
         [Parameter(Mandatory = $true)][string] $Name,
         [Parameter(Mandatory = $true)][bool] $Expected,
         [Parameter(Mandatory = $true)][string] $Label
@@ -75,7 +75,7 @@ function Assert-SharnouBoolean {
 
 function Get-SharnouStringArray {
     param(
-        [Parameter(Mandatory = $true)][System.Collections.IDictionary] $Value,
+        [Parameter(Mandatory = $true)][System.Collections.Generic.Dictionary[string, object]] $Value,
         [Parameter(Mandatory = $true)][string] $Name,
         [Parameter(Mandatory = $true)][string] $Label
     )
@@ -96,7 +96,7 @@ function Get-SharnouStringArray {
 
 function Assert-SharnouExactStringArray {
     param(
-        [Parameter(Mandatory = $true)][System.Collections.IDictionary] $Value,
+        [Parameter(Mandatory = $true)][System.Collections.Generic.Dictionary[string, object]] $Value,
         [Parameter(Mandatory = $true)][string] $Name,
         [Parameter(Mandatory = $true)][string[]] $Expected,
         [Parameter(Mandatory = $true)][string] $Label
