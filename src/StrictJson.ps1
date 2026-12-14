@@ -249,7 +249,7 @@ function Read-SharnouJsonObject {
     }
 
     $State.Index = [int]$State.Index + 1
-    $members = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    $members = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
     Skip-SharnouJsonWhitespace -State $State
 
     if ($State.Index -lt $State.Text.Length -and [char]$State.Text[$State.Index] -eq '}') {
@@ -322,12 +322,10 @@ function Read-SharnouJsonValue {
         return ,$value
     }
     if ($ch -eq '"') {
-        $value = Read-SharnouJsonString -State $State
-        return ,$value
+        return (Read-SharnouJsonString -State $State)
     }
     if ($ch -eq '-' -or [char]::IsDigit($ch)) {
-        $value = Read-SharnouJsonNumber -State $State
-        return ,$value
+        return (Read-SharnouJsonNumber -State $State)
     }
 
     foreach ($literal in @(
@@ -339,7 +337,9 @@ function Read-SharnouJsonValue {
         if (($State.Index + $word.Length) -le $State.Text.Length -and
             [string]::Compare($State.Text, $State.Index, $word, 0, $word.Length, [StringComparison]::Ordinal) -eq 0) {
             $State.Index = [int]$State.Index + $word.Length
-            return ,$literal.Value
+            if ($word -ceq 'true') { return $true }
+            if ($word -ceq 'false') { return $false }
+            return $null
         }
     }
 
