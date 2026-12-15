@@ -250,7 +250,7 @@ $report = [ordered]@{
     }
     inputs=@(
         foreach ($relative in @('src/ProjectProtocol.ps1','contracts/sharnou-project-2.schema.json','contracts/sharnou-bytecode-1.schema.json','tests/Test-ProjectProtocol.ps1','tests/fixtures/honour-war-main-project-v2.json','tests/fixtures/honour-war-pr17-project-v2.json','tests/fixtures/project-v1-schema-label-profile.json')) {
-            $path = Join-Path $PSScriptRoot ('..\\' + $relative.Replace('/',[IO.Path]::DirectorySeparatorChar))
+            $path = Join-Path $PSScriptRoot ('..\' + $relative.Replace('/',[IO.Path]::DirectorySeparatorChar))
             $item = Get-Item -LiteralPath $path
             [ordered]@{ path=$relative; bytes=[long]$item.Length; sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
         }
@@ -266,4 +266,4 @@ if (-not [string]::IsNullOrWhiteSpace($EvidenceDirectory)) {
     [IO.File]::WriteAllText((Join-Path $EvidenceDirectory 'ProjectProtocolRegression.json'),$json,[Text.UTF8Encoding]::new($false))
 }
 Write-Host ("TOTAL: {0} PASS / {1} FAIL" -f $script:Pass,$script:Fail)
-if ($script:Fail -gt 0) { exit 1 }
+if ($script:Fail -gt 0) { throw ('IDE-SPP-01 regression failed: {0} failed cases.' -f $script:Fail) }
