@@ -129,7 +129,7 @@ function Get-SharnouSchemaInstanceErrors {
         [int]$Depth=0
     )
     $errors = [System.Collections.Generic.List[string]]::new()
-    if ($Depth -gt 64) { $errors.Add("$InstancePath: schema evaluation depth exceeded."); return $errors.ToArray() }
+    if ($Depth -gt 64) { $errors.Add("${InstancePath}: schema evaluation depth exceeded."); return $errors.ToArray() }
 
     if ($Schema.ContainsKey('$ref')) {
         $target = Resolve-SharnouSchemaPointer -Root $RootSchema -Reference ([string]$Schema['$ref'])
