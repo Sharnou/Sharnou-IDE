@@ -640,8 +640,8 @@ function ConvertFrom-SharnouProjectV1ToV2 {
         if ($command -isnot [System.Collections.IDictionary] -or -not $command.Contains('op') -or -not $command.Contains('line')) {
             throw 'Every bytecode command must be an object with op and line.'
         }
-        if ($command.line -isnot [int] -and $command.line -isnot [long]) { throw 'Bytecode command line must be an integer.' }
-        if ($command.line -lt 1) { throw 'Bytecode command line must be positive.' }
+        if ($command.line -isnot [int] -and $command.line -isnot [long] -and $command.line -isnot [decimal]) { throw 'Bytecode command line must be an integer.' }
+        if ([decimal]$command.line -lt 1 -or [decimal]::Truncate([decimal]$command.line) -ne [decimal]$command.line) { throw 'Bytecode command line must be a positive integer.' }
         $expected = switch -CaseSensitive ([string]$command.op) {
             'project_bind' { @('op','project','line') }
             'generate_content' { @('op','domain','line') }
@@ -716,8 +716,8 @@ function ConvertFrom-SharnouProjectV1ToV2 {
     }
 }
 ) { throw 'Bytecode asset SHA-256 is invalid.' }
-                    if ($command.asset_bytes -isnot [long] -and $command.asset_bytes -isnot [int]) { throw 'Bytecode asset byte length is invalid.' }
-                    if ($command.asset_bytes -lt 0) { throw 'Bytecode asset byte length cannot be negative.' }
+                    if ($command.asset_bytes -isnot [long] -and $command.asset_bytes -isnot [int] -and $command.asset_bytes -isnot [decimal]) { throw 'Bytecode asset byte length is invalid.' }
+                    if ([decimal]$command.asset_bytes -lt 0 -or [decimal]::Truncate([decimal]$command.asset_bytes) -ne [decimal]$command.asset_bytes) { throw 'Bytecode asset byte length must be a non-negative integer.' }
                 }
             }
         }
