@@ -4,13 +4,13 @@ on:
     branches:
       - implementation/ide-spp-01-*
     paths:
-      - 'src/ProjectProtocol.ps1'
+      - 'src/**'
       - 'contracts/**'
       - 'tests/**'
       - '.github/workflows/ide-spp-01-windows.yml'
   pull_request:
     paths:
-      - 'src/ProjectProtocol.ps1'
+      - 'src/**'
       - 'contracts/**'
       - 'tests/**'
       - '.github/workflows/ide-spp-01-windows.yml'
