@@ -1,0 +1,98 @@
+{
+  "schema": "sharnou-project/2",
+  "canonical_identity": {
+    "project_id": "honour-war",
+    "project_name": "Honour War",
+    "repository": "https://github.com/Sharnou/Honour-War",
+    "canonical": true
+  },
+  "project": {
+    "id": "honour-war",
+    "name": "Honour War",
+    "genre": "3D HD MMORPG/ARPG"
+  },
+  "ide": {
+    "id": "Sharnou-IDE",
+    "repository": "https://github.com/Sharnou/Sharnou-IDE",
+    "mode": "optional-authoring-client"
+  },
+  "engine": {
+    "id": "SharnouEngine",
+    "name": "Sharnou Engine",
+    "repository": "https://github.com/Sharnou/Sharnou-Engine",
+    "mode": "authoritative-game-runtime",
+    "runtime_candidates": [
+      "Build/Runtime/SharnouEngine.exe",
+      "Engine/SharnouEngine/bin/SharnouEngine.exe"
+    ]
+  },
+  "asset_format_policy": {
+    "source_geometry_formats": [".gltf", ".glb"],
+    "source_texture_formats": [".ktx2"],
+    "source_geometry_role": "AUTHORED_INTERCHANGE_AND_BOOTSTRAP_INPUT",
+    "source_texture_role": "CANONICAL_3D_TEXTURE_INPUT_AND_COOK_CONTAINER",
+    "cooked_runtime_geometry": "VERSIONED_SHARNOU_NATIVE_GEOMETRY_PACKAGE",
+    "cooked_runtime_texture": "VERSIONED_ENGINE_NATIVE_OR_GPU_NATIVE_COOKED_TEXTURE",
+    "texture_pipeline_stages": [
+      "CONTAINER_VALIDATION",
+      "FORMAT_TRANSCODE_OR_SELECTION",
+      "MIP_AND_COLORSPACE_VALIDATION",
+      "ENGINE_RESOURCE_CREATION",
+      "GPU_UPLOAD"
+    ],
+    "runtime_2d_formats": [".avif"],
+    "runtime_raster_format": ".avif",
+    "avif_scope": ["RASTER", "2D", "UI"],
+    "conditional_source_model_intake": [".fbx", ".obj"],
+    "source_model_adapter_requirement": "REGISTERED_SHARNOU_OWNED_IMPORTER_MUST_BE_INDEPENDENTLY_QUALIFIED",
+    "qualified_fbx_obj_importer_currently_established": false,
+    "source_asset_intake": "registered-format-adapters-only",
+    "unknown_input": "preserve-for-inspection-only",
+    "preserve_original_sources": true,
+    "silent_conversion": false,
+    "glTF_ktx2_extension": "KHR_texture_basisu"
+  },
+  "build_policy": {
+    "network_downloads": false,
+    "external_tool_bootstrap": false,
+    "external_ide_authoring": false,
+    "forbidden": [
+      "Visual Studio", "MSBuild", "Windows SDK", "Unity", "Unreal Engine",
+      "CMake", "vcpkg", "external programming-tool downloads"
+    ]
+  },
+  "movement": "Ragnarok-style click-to-move; no WASD",
+  "automation": {
+    "automatic_jobs": true,
+    "automatic_legacy_ide_metadata_conversion": true,
+    "automatic_engine_handoff": true,
+    "daily_background_updates": false
+  },
+  "generation": {
+    "mode": "full-game",
+    "source": "Tools/SharnouIDE/project/full-game.spp",
+    "domains": ["characters", "class progression", "skills", "monsters"],
+    "output": "Build/Runtime/honour-war.generated.json"
+  },
+  "launch_contract": {
+    "development_entrypoint": "SharnouEngine.exe",
+    "direct_engine_launch_required": true,
+    "local_folder_workspace_required": true,
+    "ide_required_for_engine_launch": false,
+    "player_entrypoint": "HonourWar.exe",
+    "player_entrypoint_requires_engine_or_ide": false,
+    "qualification_status": "TARGET_NOT_YET_QUALIFIED",
+    "implementation_gates": ["#101", "#102", "#115", "#118", "#83", "#88", "#89", "#76", "#96"]
+  },
+  "project_schema_compatibility": {
+    "canonical_new_project_schema": "sharnou-project/2",
+    "legacy_import_schema": "sharnou-project/1",
+    "legacy_migration": "EXPLICIT_DETERMINISTIC_NON_DESTRUCTIVE_V1_TO_V2",
+    "preserve_original": true,
+    "reject_unknown_major_versions": true,
+    "silent_coercion": false,
+    "bytecode_schema": "sharnou-bytecode/1",
+    "bytecode_is_separate_contract": true,
+    "migration_implementation_status": "NOT_QUALIFIED"
+  }
+}
