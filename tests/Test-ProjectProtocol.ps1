@@ -229,6 +229,7 @@ Run-Positive 'alternate data stream paths rejected' {
 
 $spp = @'
  // exact fixture source; comments are permitted outside strings
+spp_version 1
 project_bind honour-war
 generate_content "characters"
 generate_content "combat VFX metadata"
@@ -263,27 +264,27 @@ try {
         if ($bytes.Contains($rootA) -or $bytes.Contains($rootB)) { throw 'Bytecode leaked an absolute workspace path.' }
     }
     Run-Negative 'unknown SPP operation rejected' {
-        $bad = Join-Path $rootA 'bad.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "unknown_op x" + [char]10)
+        $bad = Join-Path $rootA 'bad.spp'; Write-Utf8NoBom $bad ("spp_version 1" + [char]10 + "project_bind honour-war" + [char]10 + "unknown_op x" + [char]10)
         ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
     }
     Run-Negative 'SPP wrong arity rejected' {
-        $bad = Join-Path $rootA 'bad-arity.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "set_pos 1 2" + [char]10)
+        $bad = Join-Path $rootA 'bad-arity.spp'; Write-Utf8NoBom $bad ("spp_version 1" + [char]10 + "project_bind honour-war" + [char]10 + "set_pos 1 2" + [char]10)
         ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
     }
     Run-Negative 'SPP locale-dependent decimal comma rejected' {
-        $bad = Join-Path $rootA 'bad-number.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "set_pos 1,5 2 3" + [char]10)
+        $bad = Join-Path $rootA 'bad-number.spp'; Write-Utf8NoBom $bad ("spp_version 1" + [char]10 + "project_bind honour-war" + [char]10 + "set_pos 1,5 2 3" + [char]10)
         ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
     }
     Run-Negative 'SPP project binding mismatch rejected' {
-        $bad = Join-Path $rootA 'bad-project.spp'; Write-Utf8NoBom $bad ("project_bind another-game" + [char]10)
+        $bad = Join-Path $rootA 'bad-project.spp'; Write-Utf8NoBom $bad ("spp_version 1" + [char]10 + "project_bind another-game" + [char]10)
         ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
     }
     Run-Negative 'SPP asset traversal rejected' {
-        $bad = Join-Path $rootA 'bad-path.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "texture_avif ../../outside.avif" + [char]10)
+        $bad = Join-Path $rootA 'bad-path.spp'; Write-Utf8NoBom $bad ("spp_version 1" + [char]10 + "project_bind honour-war" + [char]10 + "texture_avif ../../outside.avif" + [char]10)
         ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
     }
     Run-Negative 'SPP missing referenced asset rejected when verification is enabled' {
-        $bad = Join-Path $rootA 'missing-asset.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "texture_avif assets/ui/missing.avif" + [char]10)
+        $bad = Join-Path $rootA 'missing-asset.spp'; Write-Utf8NoBom $bad ("spp_version 1" + [char]10 + "project_bind honour-war" + [char]10 + "texture_avif assets/ui/missing.avif" + [char]10)
         ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
     }
     $outsideSourceRoot = Join-Path $env:TEMP ('spp-source-target-' + [Guid]::NewGuid().ToString('N'))
@@ -308,7 +309,7 @@ try {
     New-Item -ItemType Junction -Path $assetJunction -Target $outsideAssetRoot -ErrorAction Stop | Out-Null
     try {
         $junctionSpp = Join-Path $rootA 'junction-asset.spp'
-        Write-Utf8NoBom $junctionSpp ("project_bind honour-war" + [char]10 + "texture_avif assets/linked-ui/player.avif" + [char]10)
+        Write-Utf8NoBom $junctionSpp ("spp_version 1" + [char]10 + "project_bind honour-war" + [char]10 + "texture_avif assets/linked-ui/player.avif" + [char]10)
         Run-NegativeExpected 'SPP asset below a reparse-point directory rejected' 'Reparse point in project path' {
             ConvertFrom-SharnouSpp -Source $junctionSpp -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
         }
@@ -326,7 +327,7 @@ try {
         $output = Join-Path $rootA 'Build\known-good.json'
         New-Item -ItemType Directory -Path (Split-Path $output) -Force | Out-Null
         Write-Utf8NoBom $output 'KNOWN-GOOD-OUTPUT'
-        $bad = Join-Path $rootA 'bad-preserve.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "not_supported x" + [char]10)
+        $bad = Join-Path $rootA 'bad-preserve.spp'; Write-Utf8NoBom $bad ("spp_version 1" + [char]10 + "project_bind honour-war" + [char]10 + "not_supported x" + [char]10)
         try {
             ConvertTo-SharnouBytecodeFile -Source $bad -ProjectRoot $rootA -ProjectId honour-war -Output $output
             throw 'Unexpected compilation success.'
