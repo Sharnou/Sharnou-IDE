@@ -7,7 +7,6 @@ on:
       - 'src/**'
       - 'contracts/**'
       - 'tests/**'
-      - 'docs/**'
       - '.github/workflows/ide-spp-01-windows.yml'
   pull_request:
     paths:
