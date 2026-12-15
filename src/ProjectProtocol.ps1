@@ -583,14 +583,19 @@ function ConvertFrom-SharnouProjectV1ToV2 {
     if ($legacy.ContainsKey('forbidden_active_dependencies')) {
         $profile = 'honour-war-v1-ide-protocol/1'
         Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Allowed @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Context 'v1 IDE protocol'
+        Assert-SharnouKeys -Object $legacy.project -Required @('id','name','genre') -Allowed @('id','name','genre') -Context 'v1 project'
         Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_repository','runtime_relative') -Allowed @('id','source_repository','runtime_relative') -Context 'v1 Engine'
         Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        Assert-SharnouString -Value $legacy.project.id -Context 'v1 project.id' -MaxLength 64
+        Assert-SharnouString -Value $legacy.project.name -Context 'v1 project.name'
+        Assert-SharnouString -Value $legacy.project.genre -Context 'v1 project.genre'
         if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
         if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
         if ($legacy.engine.id -cne 'SharnouEngine' -or $legacy.engine.source_repository -cne 'https://github.com/Sharnou/Honour-War') { throw 'Historical v1 Engine project-repository identity mismatch.' }
         Assert-SharnouRelativePath -Path $legacy.engine.runtime_relative -Context 'v1 engine.runtime_relative'
         Assert-SharnouStringArray -Value $legacy.forbidden_active_dependencies -Context 'v1 forbidden_active_dependencies' -MaxItems 64
         Assert-SharnouStringArray -Value $legacy.content_pipeline -Context 'v1 content_pipeline' -MaxItems 128
+        if ($legacy.content_pipeline -notcontains 'FBX/OBJ intake') { throw 'Recovered v1 IDE protocol pipeline does not match the approved historical profile.' }
         $projectRepository = [string]$legacy.engine.source_repository
         $runtimeCandidates = @([string]$legacy.engine.runtime_relative)
         $runtimeArgs = @()
@@ -602,10 +607,11 @@ function ConvertFrom-SharnouProjectV1ToV2 {
         $legacyMode = 'LEGACY_V1_IDE_PROTOCOL'
         $nativeCppNote = ''
         $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_repository -> canonical_identity.repository','engine.runtime_relative -> engine.runtime_candidates[0]','forbidden_active_dependencies -> build_policy.forbidden','content_pipeline -> authoring.content_pipeline')
-        $defaults = @('canonical_identity.canonical=true','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.name=Sharnou Engine','engine.mode=exclusive-runtime','engine.required_runtime_args=[]','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.network_downloads=false','build_policy.external_tool_bootstrap=false','build_policy.external_ide_authoring=false')
+        $defaults = @('canonical_identity.canonical=true','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.name=Sharnou Engine','engine.mode=exclusive-runtime','engine.required_runtime_args=[]','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.source_model_adapter_requirement=REGISTERED_SHARNOU_OWNED_IMPORTER_MUST_BE_INDEPENDENTLY_QUALIFIED','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.network_downloads=false','build_policy.external_tool_bootstrap=false','build_policy.external_ide_authoring=false','build_policy.legacy_mode=LEGACY_V1_IDE_PROTOCOL','build_policy.compiler_installation=UNSPECIFIED_IN_V1','build_policy.runtime_policy=UNSPECIFIED_IN_V1')
     } elseif ($legacy.ContainsKey('forbidden_project_dependencies')) {
         $profile = 'honour-war-v1-project-manifest/1'
         Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Allowed @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Context 'v1 project manifest'
+        Assert-SharnouKeys -Object $legacy.project -Required @('id','name','genre') -Allowed @('id','name','genre') -Context 'v1 project'
         Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_root','runtime_candidates','required_runtime_args') -Allowed @('id','source_root','runtime_candidates','required_runtime_args') -Context 'v1 Engine'
         Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
         Assert-SharnouKeys -Object $legacy.authoring -Required @('movement','command_examples','content_pipeline') -Allowed @('movement','command_examples','content_pipeline') -Context 'v1 authoring'
@@ -622,6 +628,7 @@ function ConvertFrom-SharnouProjectV1ToV2 {
         Assert-SharnouString -Value $legacy.authoring.movement -Context 'v1 authoring.movement'
         Assert-SharnouStringArray -Value $legacy.authoring.command_examples -Context 'v1 authoring.command_examples' -MaxItems 64
         Assert-SharnouStringArray -Value $legacy.authoring.content_pipeline -Context 'v1 authoring.content_pipeline' -MaxItems 128
+        if ($legacy.authoring.content_pipeline -notcontains 'FBX/OBJ intake') { throw 'Recovered v1 project manifest pipeline does not match the approved historical profile.' }
         Assert-SharnouStringArray -Value $legacy.forbidden_project_dependencies -Context 'v1 forbidden_project_dependencies' -MaxItems 64
         Assert-SharnouString -Value $legacy.build_policy.mode -Context 'v1 build_policy.mode'
         Assert-SharnouString -Value $legacy.build_policy.native_cpp_rebuild_note -Context 'v1 build_policy.native_cpp_rebuild_note' -MaxLength 512
@@ -638,7 +645,7 @@ function ConvertFrom-SharnouProjectV1ToV2 {
         $runtimePolicy = 'UNSPECIFIED_IN_V1'
         $nativeCppNote = [string]$legacy.build_policy.native_cpp_rebuild_note
         $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_root -> engine.source_root','engine.runtime_candidates -> engine.runtime_candidates','engine.required_runtime_args -> engine.required_runtime_args','authoring.movement -> movement','authoring.command_examples -> authoring.command_examples','authoring.content_pipeline -> authoring.content_pipeline','forbidden_project_dependencies -> build_policy.forbidden','build_policy.mode -> build_policy.legacy_mode','build_policy.native_cpp_rebuild_note -> build_policy.native_cpp_rebuild_note')
-        $defaults = @('canonical_identity.repository=https://github.com/Sharnou/Honour-War','canonical_identity.canonical=true','engine.name=Sharnou Engine','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.mode=exclusive-runtime','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.external_ide_authoring=false')
+        $defaults = @('canonical_identity.repository=https://github.com/Sharnou/Honour-War','canonical_identity.canonical=true','engine.name=Sharnou Engine','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.mode=exclusive-runtime','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.source_model_adapter_requirement=REGISTERED_SHARNOU_OWNED_IMPORTER_MUST_BE_INDEPENDENTLY_QUALIFIED','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.external_ide_authoring=false','build_policy.compiler_installation=UNSPECIFIED_IN_V1','build_policy.runtime_policy=UNSPECIFIED_IN_V1')
     } else {
         throw 'Unrecognized sharnou-project/1 profile. No fields were coerced or discarded.'
     }
