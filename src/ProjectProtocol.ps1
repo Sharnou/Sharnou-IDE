@@ -452,6 +452,7 @@ function ConvertFrom-SharnouSpp {
     $tokens = Read-SharnouSppTokens -Text $sourceText
     $commands = [System.Collections.Generic.List[object]]::new()
     $cursor = 0
+    $grammarVersionSeen = $false
     $bound = $false
     $culture = [Globalization.CultureInfo]::InvariantCulture
     while ($cursor -lt $tokens.Count) {
@@ -461,8 +462,13 @@ function ConvertFrom-SharnouSpp {
         $args = [System.Collections.Generic.List[object]]::new()
         while ($cursor -lt $tokens.Count -and $tokens[$cursor].Line -eq $lineNo) { $args.Add($tokens[$cursor]); $cursor++ }
         $values = @($args | ForEach-Object { [string]$_.Value })
-        if (-not $bound -and $commands.Count -eq 0 -and $op -cne 'project_bind') { throw ("Line {0}: first SPP operation must be project_bind." -f $lineNo) }
+        if (-not $grammarVersionSeen -and $op -cne 'spp_version') { throw ("Line {0}: first SPP operation must declare spp_version 1." -f $lineNo) }
+        if ($grammarVersionSeen -and -not $bound -and $commands.Count -eq 0 -and $op -cne 'project_bind' -and $op -cne 'spp_version') { throw ("Line {0}: project_bind must be the first operation after spp_version." -f $lineNo) }
         switch -CaseSensitive ($op) {
+            'spp_version' {
+                if ($grammarVersionSeen -or $commands.Count -gt 0 -or $values.Count -ne 1 -or $values[0] -cne '1') { throw ("Line {0}: exactly one initial 'spp_version 1' declaration is required." -f $lineNo) }
+                $grammarVersionSeen = $true
+            }
             'project_bind' {
                 if ($bound) { throw ("Line {0}: project_bind may appear only once." -f $lineNo) }
                 if ($values.Count -ne 1 -or $values[0] -cne $ProjectId) { throw ("Line {0}: project_bind must match canonical project id '{1}'." -f $lineNo,$ProjectId) }
@@ -510,9 +516,11 @@ function ConvertFrom-SharnouSpp {
         }
         if ($commands.Count -gt 10000) { throw 'SPP command count exceeds 10,000.' }
     }
+    if (-not $grammarVersionSeen) { throw 'SPP source must declare spp_version 1.' }
     if (-not $bound) { throw 'SPP source must contain project_bind for its canonical project.' }
     return [ordered]@{
         schema='sharnou-bytecode/1'
+        source_grammar='sharnou-spp/1'
         project_id=$ProjectId
         source=[ordered]@{ path=$relativeSource; sha256=$sourceHash }
         commands=@($commands.ToArray())
