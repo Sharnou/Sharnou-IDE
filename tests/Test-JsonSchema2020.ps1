@@ -41,17 +41,21 @@ $contractRoot = Join-Path $PSScriptRoot '..\contracts'
 $v1SchemaPath = Join-Path $contractRoot 'sharnou-project-1.schema.json'
 $v2SchemaPath = Join-Path $contractRoot 'sharnou-project-2.schema.json'
 $bytecodeSchemaPath = Join-Path $contractRoot 'sharnou-bytecode-1.schema.json'
+$serviceSchemaPath = Join-Path $contractRoot 'ide-project-spp-service-1.schema.json'
 $v1Schema = Read-SharnouJsonFile $v1SchemaPath
 $v2Schema = Read-SharnouJsonFile $v2SchemaPath
 $bytecodeSchema = Read-SharnouJsonFile $bytecodeSchemaPath
+$serviceSchema = Read-SharnouJsonFile $serviceSchemaPath
 $fixtureRoot = Join-Path $PSScriptRoot 'fixtures'
 $v1SimplePath = Join-Path $fixtureRoot 'honour-war-v1-ide-protocol.json'
 $v1ManifestPath = Join-Path $fixtureRoot 'honour-war-v1-project-manifest.json'
 $v2MainPath = Join-Path $fixtureRoot 'honour-war-main-project-v2.json'
 $v2Pr17Path = Join-Path $fixtureRoot 'honour-war-pr17-project-v2.json'
+$serviceRequestPath = Join-Path $fixtureRoot 'ide-spp-service-compile-request-v1.json'
+$serviceResponsePath = Join-Path $fixtureRoot 'ide-spp-service-response-v1.json'
 
 Check 'all three contracts declare Draft 2020-12 and pass fail-closed schema-definition validation' {
-    foreach ($schema in @($v1Schema,$v2Schema,$bytecodeSchema)) {
+    foreach ($schema in @($v1Schema,$v2Schema,$bytecodeSchema,$serviceSchema)) {
         if ($schema['$schema'] -cne 'https://json-schema.org/draft/2020-12/schema') { throw 'Wrong schema dialect.' }
         Assert-SharnouSchema2020Definition -Schema $schema -Root $schema
     }
@@ -72,6 +76,25 @@ Check 'Honour War PR17 compatibility fixture validates against formal v2 schema'
     $doc = Read-SharnouJsonFile $v2Pr17Path
     Assert-SchemaValid $doc $v2Schema 'PR17 v2 compatibility fixture'
 }
+Check 'in-process service compile request matches the typed request contract' {
+    $request = Read-SharnouJsonFile $serviceRequestPath
+    Assert-SchemaValid $request $serviceSchema 'service compile request'
+}
+Check 'service response binds request, operation, service version and in-process boundary' {
+    $response = Read-SharnouJsonFile $serviceResponsePath
+    Assert-SchemaValid $response $serviceSchema 'service response fixture'
+}
+CheckReject 'service request absolute Windows paths are rejected' {
+    $request = Read-SharnouJsonFile $serviceRequestPath
+    $request.source_path = 'C:/outside/main.spp'
+    Assert-SchemaValid $request $serviceSchema 'absolute service source path'
+}
+CheckReject 'service request unknown fields are rejected' {
+    $request = Read-SharnouJsonFile $serviceRequestPath
+    $request['shell_command'] = 'powershell.exe'
+    Assert-SchemaValid $request $serviceSchema 'unknown service request field'
+}
+
 CheckReject 'v1 unknown top-level fields fail closed under oneOf/additionalProperties' {
     $doc = Read-SharnouJsonFile $v1ManifestPath
     $doc['unmapped_new_field'] = $true
@@ -190,12 +213,15 @@ $inputsToHash = @(
     'contracts/sharnou-project-1.schema.json',
     'contracts/sharnou-project-2.schema.json',
     'contracts/sharnou-bytecode-1.schema.json',
+    'contracts/ide-project-spp-service-1.schema.json',
     'tests/JsonSchema2020.ps1',
     'tests/Test-JsonSchema2020.ps1',
     'tests/fixtures/honour-war-v1-ide-protocol.json',
     'tests/fixtures/honour-war-v1-project-manifest.json',
     'tests/fixtures/honour-war-main-project-v2.json',
     'tests/fixtures/honour-war-pr17-project-v2.json',
+    'tests/fixtures/ide-spp-service-compile-request-v1.json',
+    'tests/fixtures/ide-spp-service-response-v1.json',
     'tests/fixtures/honour-war-main.spp'
 )
 $report = [ordered]@{
