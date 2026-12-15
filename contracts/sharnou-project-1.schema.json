@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sharnou/Sharnou-IDE/blob/main/contracts/sharnou-project-1.schema.json",
+  "title": "Historical Sharnou Project Protocol v1",
+  "description": "Two exact, recovered Honour War v1 wire profiles. Other v1 shapes are rejected until explicitly mapped.",
+  "oneOf": [
+    {
+      "title": "honour-war-v1-ide-protocol",
+      "type": "object",
+      "required": ["schema", "project", "ide", "engine", "forbidden_active_dependencies", "content_pipeline"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "const": "sharnou-project/1" },
+        "project": {
+          "type": "object",
+          "required": ["id", "name", "genre"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "const": "honour-war" },
+            "name": { "const": "Honour War" },
+            "genre": { "type": "string", "minLength": 1, "maxLength": 128 }
+          }
+        },
+        "ide": {
+          "type": "object",
+          "required": ["id", "repository", "mode"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "const": "Sharnou-IDE" },
+            "repository": { "const": "https://github.com/Sharnou/Sharnou-IDE" },
+            "mode": { "const": "authoritative" }
+          }
+        },
+        "engine": {
+          "type": "object",
+          "required": ["id", "source_repository", "runtime_relative"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "const": "SharnouEngine" },
+            "source_repository": { "const": "https://github.com/Sharnou/Honour-War" },
+            "runtime_relative": { "$ref": "#/$defs/relativePath" }
+          }
+        },
+        "forbidden_active_dependencies": { "$ref": "#/$defs/stringArray" },
+        "content_pipeline": { "$ref": "#/$defs/stringArray" }
+      }
+    },
+    {
+      "title": "honour-war-v1-project-manifest",
+      "type": "object",
+      "required": ["schema", "project", "ide", "engine", "authoring", "forbidden_project_dependencies", "build_policy"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "const": "sharnou-project/1" },
+        "project": {
+          "type": "object",
+          "required": ["id", "name", "genre"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "const": "honour-war" },
+            "name": { "const": "Honour War" },
+            "genre": { "type": "string", "minLength": 1, "maxLength": 128 }
+          }
+        },
+        "ide": {
+          "type": "object",
+          "required": ["id", "repository", "mode"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "const": "Sharnou-IDE" },
+            "repository": { "const": "https://github.com/Sharnou/Sharnou-IDE" },
+            "mode": { "const": "authoritative" }
+          }
+        },
+        "engine": {
+          "type": "object",
+          "required": ["id", "source_root", "runtime_candidates", "required_runtime_args"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "const": "SharnouEngine" },
+            "source_root": { "$ref": "#/$defs/relativePath" },
+            "runtime_candidates": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": { "$ref": "#/$defs/relativePath" }
+            },
+            "required_runtime_args": { "$ref": "#/$defs/stringArray" }
+          }
+        },
+        "authoring": {
+          "type": "object",
+          "required": ["movement", "command_examples", "content_pipeline"],
+          "additionalProperties": false,
+          "properties": {
+            "movement": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "command_examples": { "$ref": "#/$defs/stringArray" },
+            "content_pipeline": { "$ref": "#/$defs/stringArray" }
+          }
+        },
+        "forbidden_project_dependencies": { "$ref": "#/$defs/stringArray" },
+        "build_policy": {
+          "type": "object",
+          "required": ["mode", "network_downloads", "external_tool_bootstrap", "native_cpp_rebuild_note"],
+          "additionalProperties": false,
+          "properties": {
+            "mode": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "network_downloads": { "const": false },
+            "external_tool_bootstrap": { "const": false },
+            "native_cpp_rebuild_note": { "type": "string", "minLength": 1, "maxLength": 512 }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240,
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\).+$"
+    },
+    "stringArray": {
+      "type": "array",
+      "maxItems": 256,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 512 }
+    }
+  }
+}
