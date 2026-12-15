@@ -236,6 +236,8 @@ function Test-SharnouProjectDocument {
 
     Assert-SharnouKeys -Object $Document.engine -Required @('id','repository') -Allowed @('id','repository','name','mode','runtime_candidates') -Context 'engine'
     if ($Document.engine.id -cne 'SharnouEngine' -or $Document.engine.repository -cne 'https://github.com/Sharnou/Sharnou-Engine') { throw 'Engine identity/repository mismatch.' }
+    if ($Document.engine.ContainsKey('name')) { Assert-SharnouString -Value $Document.engine.name -Context 'engine.name' }
+    if ($Document.engine.ContainsKey('mode')) { Assert-SharnouString -Value $Document.engine.mode -Context 'engine.mode' }
     if ($Document.engine.ContainsKey('runtime_candidates')) {
         Assert-SharnouStringArray -Value $Document.engine.runtime_candidates -Context 'engine.runtime_candidates' -MaxItems 16
         foreach ($candidate in $Document.engine.runtime_candidates) { Assert-SharnouRelativePath -Path $candidate -Context 'engine.runtime_candidates' }
@@ -244,6 +246,8 @@ function Test-SharnouProjectDocument {
     $assetAllowed = @('accepted_input_formats','automatic_conversion','preserve_original_sources','runtime_3d_scene_formats','runtime_3d_texture_formats','runtime_2d_formats','runtime_raster_format','source_model_intake','source_asset_intake','unknown_input','glTF_ktx2_extension','source_geometry_formats','source_texture_formats','source_geometry_role','source_texture_role','cooked_runtime_geometry','cooked_runtime_texture','texture_pipeline_stages','avif_scope','conditional_source_model_intake','source_model_adapter_requirement','qualified_fbx_obj_importer_currently_established','silent_conversion')
     Assert-SharnouKeys -Object $Document.asset_format_policy -Required @('preserve_original_sources','source_asset_intake','unknown_input','glTF_ktx2_extension') -Allowed $assetAllowed -Context 'asset_format_policy'
     if ($Document.asset_format_policy.preserve_original_sources -isnot [bool] -or -not $Document.asset_format_policy.preserve_original_sources) { throw 'Original asset sources must be preserved.' }
+    Assert-SharnouString -Value $Document.asset_format_policy.source_asset_intake -Context 'asset_format_policy.source_asset_intake'
+    Assert-SharnouString -Value $Document.asset_format_policy.unknown_input -Context 'asset_format_policy.unknown_input'
     if ($Document.asset_format_policy.glTF_ktx2_extension -cne 'KHR_texture_basisu') { throw 'The glTF KTX2 extension contract is missing or incorrect.' }
     foreach ($key in @('runtime_3d_scene_formats','runtime_3d_texture_formats','runtime_2d_formats','source_model_intake','source_geometry_formats','source_texture_formats','conditional_source_model_intake','texture_pipeline_stages','avif_scope')) {
         if ($Document.asset_format_policy.ContainsKey($key)) { Assert-SharnouStringArray -Value $Document.asset_format_policy[$key] -Context ('asset_format_policy.' + $key) }
@@ -252,7 +256,12 @@ function Test-SharnouProjectDocument {
         Assert-SharnouString -Value $Document.asset_format_policy.accepted_input_formats -Context 'asset_format_policy.accepted_input_formats'
         if ($Document.asset_format_policy.automatic_conversion -isnot [bool]) { throw 'asset_format_policy.automatic_conversion must be Boolean.' }
     }
-    if ($Document.asset_format_policy.ContainsKey('silent_conversion') -and $Document.asset_format_policy.silent_conversion -isnot [bool]) { throw 'silent_conversion must be Boolean.' }
+    if ($Document.asset_format_policy.ContainsKey('silent_conversion') -and ($Document.asset_format_policy.silent_conversion -isnot [bool] -or $Document.asset_format_policy.silent_conversion)) { throw 'silent_conversion must be false.' }
+    foreach ($key in @('runtime_raster_format','source_geometry_role','source_texture_role','cooked_runtime_geometry','cooked_runtime_texture','source_model_adapter_requirement')) {
+        if ($Document.asset_format_policy.ContainsKey($key)) { Assert-SharnouString -Value $Document.asset_format_policy[$key] -Context ('asset_format_policy.' + $key) }
+    }
+    if ($Document.asset_format_policy.ContainsKey('source_geometry_role') -and $Document.asset_format_policy.source_geometry_role -cne 'AUTHORED_INTERCHANGE_AND_BOOTSTRAP_INPUT') { throw 'Unrecognized source geometry role.' }
+    if ($Document.asset_format_policy.ContainsKey('source_texture_role') -and $Document.asset_format_policy.source_texture_role -cne 'CANONICAL_3D_TEXTURE_INPUT_AND_COOK_CONTAINER') { throw 'Unrecognized source texture role.' }
     if ($Document.asset_format_policy.ContainsKey('qualified_fbx_obj_importer_currently_established') -and $Document.asset_format_policy.qualified_fbx_obj_importer_currently_established -isnot [bool]) { throw 'qualified_fbx_obj_importer_currently_established must be Boolean.' }
     if ($Document.asset_format_policy.ContainsKey('runtime_3d_scene_formats') -and
         (@($Document.asset_format_policy.runtime_3d_scene_formats) -notcontains '.gltf' -or @($Document.asset_format_policy.runtime_3d_scene_formats) -notcontains '.glb')) {
@@ -277,8 +286,16 @@ function Test-SharnouProjectDocument {
     }
     Assert-SharnouStringArray -Value $Document.build_policy.forbidden -Context 'build_policy.forbidden' -MaxItems 64
 
+    if ($Document.ContainsKey('movement')) { Assert-SharnouString -Value $Document.movement -Context 'movement' }
+    if ($Document.ContainsKey('automation')) {
+        Assert-SharnouKeys -Object $Document.automation -Required @('automatic_jobs','automatic_legacy_ide_metadata_conversion','automatic_engine_handoff','daily_background_updates') -Allowed @('automatic_jobs','automatic_legacy_ide_metadata_conversion','automatic_engine_handoff','daily_background_updates') -Context 'automation'
+        foreach ($flag in @('automatic_jobs','automatic_legacy_ide_metadata_conversion','automatic_engine_handoff','daily_background_updates')) {
+            if ($Document.automation[$flag] -isnot [bool]) { throw ('automation.{0} must be Boolean.' -f $flag) }
+        }
+    }
     if ($Document.ContainsKey('generation')) {
         Assert-SharnouKeys -Object $Document.generation -Required @('mode','source','domains','output') -Allowed @('mode','source','domains','output') -Context 'generation'
+        Assert-SharnouString -Value $Document.generation.mode -Context 'generation.mode'
         Assert-SharnouRelativePath -Path $Document.generation.source -Context 'generation.source'
         Assert-SharnouRelativePath -Path $Document.generation.output -Context 'generation.output'
         Assert-SharnouStringArray -Value $Document.generation.domains -Context 'generation.domains'
