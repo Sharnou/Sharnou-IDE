@@ -111,7 +111,17 @@
       }
     },
     "movement": { "type": "string", "maxLength": 256 },
-    "automation": { "type": "object" },
+    "automation": {
+      "type": "object",
+      "required": ["automatic_jobs", "automatic_legacy_ide_metadata_conversion", "automatic_engine_handoff", "daily_background_updates"],
+      "additionalProperties": false,
+      "properties": {
+        "automatic_jobs": { "type": "boolean" },
+        "automatic_legacy_ide_metadata_conversion": { "type": "boolean" },
+        "automatic_engine_handoff": { "type": "boolean" },
+        "daily_background_updates": { "type": "boolean" }
+      }
+    },
     "generation": {
       "type": "object",
       "required": ["mode", "source", "domains", "output"],
