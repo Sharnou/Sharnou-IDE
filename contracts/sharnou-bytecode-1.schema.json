@@ -5,6 +5,7 @@
   "type": "object",
   "required": [
     "schema",
+    "source_grammar",
     "project_id",
     "source",
     "commands"
@@ -251,6 +252,9 @@
           }
         ]
       }
+    },
+    "source_grammar": {
+      "const": "sharnou-spp/1"
     }
   },
   "$defs": {
