@@ -297,7 +297,7 @@ try {
             ConvertFrom-SharnouSpp -Source (Join-Path $sourceJunction 'outside.spp') -ProjectRoot $rootA -ProjectId honour-war
         }
     } finally {
-        Remove-Item -LiteralPath $sourceJunction -Force -ErrorAction SilentlyContinue
+        if ([IO.Directory]::Exists($sourceJunction)) { [IO.Directory]::Delete($sourceJunction,$false) }
         Remove-Item -LiteralPath $outsideSourceRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 
@@ -313,7 +313,7 @@ try {
             ConvertFrom-SharnouSpp -Source $junctionSpp -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
         }
     } finally {
-        Remove-Item -LiteralPath $assetJunction -Force -ErrorAction SilentlyContinue
+        if ([IO.Directory]::Exists($assetJunction)) { [IO.Directory]::Delete($assetJunction,$false) }
         Remove-Item -LiteralPath $outsideAssetRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
     Run-Negative 'SPP source outside project root rejected' {
