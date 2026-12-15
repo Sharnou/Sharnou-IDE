@@ -14,6 +14,7 @@ on:
       - 'src/**'
       - 'contracts/**'
       - 'tests/**'
+      - 'docs/**'
       - '.github/workflows/ide-spp-01-windows.yml'
   workflow_dispatch:
 
@@ -39,6 +40,9 @@ jobs:
           & '.\tests\Test-ProjectProtocol-Extended.ps1' -EvidenceDirectory '.\artifacts\ide-spp-01' *>&1 |
             Tee-Object -FilePath '.\artifacts\ide-spp-01\windows-powershell.log' -Append
           if (-not $?) { throw 'IDE SPP extended regression script failed.' }
+          & '.\tests\Test-JsonSchema2020.ps1' -EvidenceDirectory '.\artifacts\ide-spp-01' *>&1 |
+            Tee-Object -FilePath '.\artifacts\ide-spp-01\windows-powershell.log' -Append
+          if (-not $?) { throw 'Independent JSON Schema regression script failed.' }
 
       - name: Upload raw Windows evidence
         if: always()
