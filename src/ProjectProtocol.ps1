@@ -168,10 +168,18 @@ function Read-SharnouJsonFile {
     return $value
 }
 
+function Test-SharnouMapContains {
+    param([Parameter(Mandatory=$true)]$Map,[Parameter(Mandatory=$true)][string]$Key)
+    if ($Map -is [System.Collections.Specialized.OrderedDictionary]) { return $Map.Contains($Key) }
+    if ($Map -is [System.Collections.Generic.Dictionary[string,object]]) { return $Map.ContainsKey($Key) }
+    if ($Map -is [System.Collections.IDictionary]) { return $Map.Contains($Key) }
+    throw 'Expected a dictionary/map object while checking a project field.'
+}
+
 function Assert-SharnouKeys {
     param($Object,[string[]]$Required,[string[]]$Allowed,[string]$Context)
     if ($Object -isnot [System.Collections.IDictionary]) { throw "$Context must be a JSON object." }
-    foreach ($key in $Required) { if (-not $Object.ContainsKey($key)) { throw "$Context is missing required property '$key'." } }
+    foreach ($key in $Required) { if (-not (Test-SharnouMapContains -Map $Object -Key $key)) { throw "$Context is missing required property '$key'." } }
     foreach ($key in $Object.Keys) { if ($Allowed -cnotcontains [string]$key) { throw "$Context contains unknown property '$key'." } }
 }
 
@@ -229,24 +237,24 @@ function Test-SharnouProjectDocument {
     Assert-SharnouKeys -Object $Document.project -Required @('id','name') -Allowed @('id','name','genre') -Context 'project'
     if ($Document.project.id -cne $Document.canonical_identity.project_id) { throw 'Project ID and canonical identity disagree.' }
     Assert-SharnouString -Value $Document.project.name -Context 'project.name'
-    if ($Document.project.ContainsKey('genre')) { Assert-SharnouString -Value $Document.project.genre -Context 'project.genre' }
+    if ((Test-SharnouMapContains -Map $Document.project -Key 'genre')) { Assert-SharnouString -Value $Document.project.genre -Context 'project.genre' }
 
     Assert-SharnouKeys -Object $Document.ide -Required @('id','repository') -Allowed @('id','repository','mode') -Context 'ide'
     if ($Document.ide.id -cne 'Sharnou-IDE' -or $Document.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE') { throw 'IDE identity/repository mismatch.' }
-    if ($Document.ide.ContainsKey('mode')) { Assert-SharnouString -Value $Document.ide.mode -Context 'ide.mode' }
+    if ((Test-SharnouMapContains -Map $Document.ide -Key 'mode')) { Assert-SharnouString -Value $Document.ide.mode -Context 'ide.mode' }
 
     $engineAllowed = @('id','repository','name','mode','runtime_candidates','source_root','required_runtime_args')
     Assert-SharnouKeys -Object $Document.engine -Required @('id','repository') -Allowed $engineAllowed -Context 'engine'
     if ($Document.engine.id -cne 'SharnouEngine' -or $Document.engine.repository -cne 'https://github.com/Sharnou/Sharnou-Engine') { throw 'Engine identity/repository mismatch.' }
     foreach ($key in @('name','mode')) {
-        if ($Document.engine.ContainsKey($key)) { Assert-SharnouString -Value $Document.engine[$key] -Context ('engine.' + $key) }
+        if ((Test-SharnouMapContains -Map $Document.engine -Key $key)) { Assert-SharnouString -Value $Document.engine[$key] -Context ('engine.' + $key) }
     }
-    if ($Document.engine.ContainsKey('runtime_candidates')) {
+    if ((Test-SharnouMapContains -Map $Document.engine -Key 'runtime_candidates')) {
         Assert-SharnouStringArray -Value $Document.engine.runtime_candidates -Context 'engine.runtime_candidates' -MaxItems 16
         foreach ($candidate in $Document.engine.runtime_candidates) { Assert-SharnouRelativePath -Path $candidate -Context 'engine.runtime_candidates' }
     }
-    if ($Document.engine.ContainsKey('source_root')) { Assert-SharnouRelativePath -Path $Document.engine.source_root -Context 'engine.source_root' }
-    if ($Document.engine.ContainsKey('required_runtime_args')) { Assert-SharnouStringArray -Value $Document.engine.required_runtime_args -Context 'engine.required_runtime_args' -MaxItems 64 }
+    if ((Test-SharnouMapContains -Map $Document.engine -Key 'source_root')) { Assert-SharnouRelativePath -Path $Document.engine.source_root -Context 'engine.source_root' }
+    if ((Test-SharnouMapContains -Map $Document.engine -Key 'required_runtime_args')) { Assert-SharnouStringArray -Value $Document.engine.required_runtime_args -Context 'engine.required_runtime_args' -MaxItems 64 }
 
     $assetAllowed = @(
         'accepted_input_formats','automatic_conversion','preserve_original_sources',
@@ -264,61 +272,61 @@ function Test-SharnouProjectDocument {
     Assert-SharnouString -Value $Document.asset_format_policy.unknown_input -Context 'asset_format_policy.unknown_input'
     if ($Document.asset_format_policy.glTF_ktx2_extension -cne 'KHR_texture_basisu') { throw 'The glTF KTX2 extension contract is missing or incorrect.' }
     foreach ($key in @('runtime_3d_scene_formats','runtime_3d_texture_formats','runtime_2d_formats','source_model_intake','source_geometry_formats','source_texture_formats','conditional_source_model_intake','texture_pipeline_stages','avif_scope')) {
-        if ($Document.asset_format_policy.ContainsKey($key)) { Assert-SharnouStringArray -Value $Document.asset_format_policy[$key] -Context ('asset_format_policy.' + $key) }
+        if ((Test-SharnouMapContains -Map $Document.asset_format_policy -Key $key)) { Assert-SharnouStringArray -Value $Document.asset_format_policy[$key] -Context ('asset_format_policy.' + $key) }
     }
     foreach ($key in @('accepted_input_formats','runtime_raster_format','source_geometry_role','source_texture_role','cooked_runtime_geometry','cooked_runtime_texture','source_model_adapter_requirement')) {
-        if ($Document.asset_format_policy.ContainsKey($key)) { Assert-SharnouString -Value $Document.asset_format_policy[$key] -Context ('asset_format_policy.' + $key) -MaxLength 512 }
+        if ((Test-SharnouMapContains -Map $Document.asset_format_policy -Key $key)) { Assert-SharnouString -Value $Document.asset_format_policy[$key] -Context ('asset_format_policy.' + $key) -MaxLength 512 }
     }
-    if ($Document.asset_format_policy.ContainsKey('accepted_input_formats') -and $Document.asset_format_policy.automatic_conversion -isnot [bool]) { throw 'asset_format_policy.automatic_conversion must be Boolean.' }
-    if ($Document.asset_format_policy.ContainsKey('silent_conversion') -and ($Document.asset_format_policy.silent_conversion -isnot [bool] -or $Document.asset_format_policy.silent_conversion)) { throw 'silent_conversion must be false.' }
-    if ($Document.asset_format_policy.ContainsKey('qualified_fbx_obj_importer_currently_established') -and $Document.asset_format_policy.qualified_fbx_obj_importer_currently_established -isnot [bool]) { throw 'qualified_fbx_obj_importer_currently_established must be Boolean.' }
-    if ($Document.asset_format_policy.ContainsKey('source_geometry_role') -and $Document.asset_format_policy.source_geometry_role -cne 'AUTHORED_INTERCHANGE_AND_BOOTSTRAP_INPUT') { throw 'Unrecognized source geometry role.' }
-    if ($Document.asset_format_policy.ContainsKey('source_texture_role') -and $Document.asset_format_policy.source_texture_role -cne 'CANONICAL_3D_TEXTURE_INPUT_AND_COOK_CONTAINER') { throw 'Unrecognized source texture role.' }
-    if ($Document.asset_format_policy.ContainsKey('runtime_3d_scene_formats') -and (@($Document.asset_format_policy.runtime_3d_scene_formats) -notcontains '.gltf' -or @($Document.asset_format_policy.runtime_3d_scene_formats) -notcontains '.glb')) { throw 'The baseline project must declare both .gltf and .glb scene inputs.' }
-    if ($Document.asset_format_policy.ContainsKey('source_geometry_formats') -and (@($Document.asset_format_policy.source_geometry_formats) -notcontains '.gltf' -or @($Document.asset_format_policy.source_geometry_formats) -notcontains '.glb')) { throw 'The source geometry contract must declare both .gltf and .glb.' }
-    if ($Document.asset_format_policy.ContainsKey('runtime_3d_texture_formats') -and @($Document.asset_format_policy.runtime_3d_texture_formats) -notcontains '.ktx2') { throw 'The baseline project must declare .ktx2.' }
-    if ($Document.asset_format_policy.ContainsKey('source_texture_formats') -and @($Document.asset_format_policy.source_texture_formats) -notcontains '.ktx2') { throw 'The source texture contract must declare .ktx2.' }
-    if ($Document.asset_format_policy.ContainsKey('runtime_2d_formats') -and @($Document.asset_format_policy.runtime_2d_formats) -notcontains '.avif') { throw 'The project must declare .avif as a 2D raster format.' }
-    if ($Document.asset_format_policy.ContainsKey('cooked_runtime_geometry') -and $Document.asset_format_policy.cooked_runtime_geometry -cne 'VERSIONED_SHARNOU_NATIVE_GEOMETRY_PACKAGE') { throw 'Unrecognized cooked runtime geometry contract.' }
-    if ($Document.asset_format_policy.ContainsKey('cooked_runtime_texture') -and $Document.asset_format_policy.cooked_runtime_texture -cne 'VERSIONED_ENGINE_NATIVE_OR_GPU_NATIVE_COOKED_TEXTURE') { throw 'Unrecognized cooked runtime texture contract.' }
+    if ((Test-SharnouMapContains -Map $Document.asset_format_policy -Key 'accepted_input_formats') -and $Document.asset_format_policy.automatic_conversion -isnot [bool]) { throw 'asset_format_policy.automatic_conversion must be Boolean.' }
+    if ((Test-SharnouMapContains -Map $Document.asset_format_policy -Key 'silent_conversion') -and ($Document.asset_format_policy.silent_conversion -isnot [bool] -or $Document.asset_format_policy.silent_conversion)) { throw 'silent_conversion must be false.' }
+    if ((Test-SharnouMapContains -Map $Document.asset_format_policy -Key 'qualified_fbx_obj_importer_currently_established') -and $Document.asset_format_policy.qualified_fbx_obj_importer_currently_established -isnot [bool]) { throw 'qualified_fbx_obj_importer_currently_established must be Boolean.' }
+    if ((Test-SharnouMapContains -Map $Document.asset_format_policy -Key 'source_geometry_role') -and $Document.asset_format_policy.source_geometry_role -cne 'AUTHORED_INTERCHANGE_AND_BOOTSTRAP_INPUT') { throw 'Unrecognized source geometry role.' }
+    if ((Test-SharnouMapContains -Map $Document.asset_format_policy -Key 'source_texture_role') -and $Document.asset_format_policy.source_texture_role -cne 'CANONICAL_3D_TEXTURE_INPUT_AND_COOK_CONTAINER') { throw 'Unrecognized source texture role.' }
+    if ((Test-SharnouMapContains -Map $Document.asset_format_policy -Key 'runtime_3d_scene_formats') -and (@($Document.asset_format_policy.runtime_3d_scene_formats) -notcontains '.gltf' -or @($Document.asset_format_policy.runtime_3d_scene_formats) -notcontains '.glb')) { throw 'The baseline project must declare both .gltf and .glb scene inputs.' }
+    if ((Test-SharnouMapContains -Map $Document.asset_format_policy -Key 'source_geometry_formats') -and (@($Document.asset_format_policy.source_geometry_formats) -notcontains '.gltf' -or @($Document.asset_format_policy.source_geometry_formats) -notcontains '.glb')) { throw 'The source geometry contract must declare both .gltf and .glb.' }
+    if ((Test-SharnouMapContains -Map $Document.asset_format_policy -Key 'runtime_3d_texture_formats') -and @($Document.asset_format_policy.runtime_3d_texture_formats) -notcontains '.ktx2') { throw 'The baseline project must declare .ktx2.' }
+    if ((Test-SharnouMapContains -Map $Document.asset_format_policy -Key 'source_texture_formats') -and @($Document.asset_format_policy.source_texture_formats) -notcontains '.ktx2') { throw 'The source texture contract must declare .ktx2.' }
+    if ((Test-SharnouMapContains -Map $Document.asset_format_policy -Key 'runtime_2d_formats') -and @($Document.asset_format_policy.runtime_2d_formats) -notcontains '.avif') { throw 'The project must declare .avif as a 2D raster format.' }
+    if ((Test-SharnouMapContains -Map $Document.asset_format_policy -Key 'cooked_runtime_geometry') -and $Document.asset_format_policy.cooked_runtime_geometry -cne 'VERSIONED_SHARNOU_NATIVE_GEOMETRY_PACKAGE') { throw 'Unrecognized cooked runtime geometry contract.' }
+    if ((Test-SharnouMapContains -Map $Document.asset_format_policy -Key 'cooked_runtime_texture') -and $Document.asset_format_policy.cooked_runtime_texture -cne 'VERSIONED_ENGINE_NATIVE_OR_GPU_NATIVE_COOKED_TEXTURE') { throw 'Unrecognized cooked runtime texture contract.' }
 
     $buildAllowed = @('network_downloads','external_tool_bootstrap','external_ide_authoring','forbidden','legacy_mode','compiler_installation','runtime_policy','native_cpp_rebuild_note')
     Assert-SharnouKeys -Object $Document.build_policy -Required @('network_downloads','external_tool_bootstrap','forbidden') -Allowed $buildAllowed -Context 'build_policy'
     foreach ($flag in @('network_downloads','external_tool_bootstrap','external_ide_authoring')) {
-        if ($Document.build_policy.ContainsKey($flag) -and ($Document.build_policy[$flag] -isnot [bool] -or $Document.build_policy[$flag])) { throw ('build_policy.{0} must be false.' -f $flag) }
+        if ((Test-SharnouMapContains -Map $Document.build_policy -Key $flag) -and ($Document.build_policy[$flag] -isnot [bool] -or $Document.build_policy[$flag])) { throw ('build_policy.{0} must be false.' -f $flag) }
     }
     Assert-SharnouStringArray -Value $Document.build_policy.forbidden -Context 'build_policy.forbidden' -MaxItems 64
     foreach ($key in @('legacy_mode','compiler_installation','runtime_policy','native_cpp_rebuild_note')) {
-        if ($Document.build_policy.ContainsKey($key)) { Assert-SharnouString -Value $Document.build_policy[$key] -Context ('build_policy.' + $key) -MaxLength 512 }
+        if ((Test-SharnouMapContains -Map $Document.build_policy -Key $key)) { Assert-SharnouString -Value $Document.build_policy[$key] -Context ('build_policy.' + $key) -MaxLength 512 }
     }
 
-    if ($Document.ContainsKey('authoring')) {
+    if ((Test-SharnouMapContains -Map $Document -Key 'authoring')) {
         Assert-SharnouKeys -Object $Document.authoring -Required @() -Allowed @('command_examples','content_pipeline') -Context 'authoring'
         foreach ($key in @('command_examples','content_pipeline')) {
-            if ($Document.authoring.ContainsKey($key)) { Assert-SharnouStringArray -Value $Document.authoring[$key] -Context ('authoring.' + $key) -MaxItems 256 }
+            if ((Test-SharnouMapContains -Map $Document.authoring -Key $key)) { Assert-SharnouStringArray -Value $Document.authoring[$key] -Context ('authoring.' + $key) -MaxItems 256 }
         }
         if ($Document.authoring.Count -eq 0) { throw 'authoring must preserve at least one recognized authoring field.' }
     }
-    if ($Document.ContainsKey('movement')) { Assert-SharnouString -Value $Document.movement -Context 'movement' }
-    if ($Document.ContainsKey('automation')) {
+    if ((Test-SharnouMapContains -Map $Document -Key 'movement')) { Assert-SharnouString -Value $Document.movement -Context 'movement' }
+    if ((Test-SharnouMapContains -Map $Document -Key 'automation')) {
         Assert-SharnouKeys -Object $Document.automation -Required @('automatic_jobs','automatic_legacy_ide_metadata_conversion','automatic_engine_handoff','daily_background_updates') -Allowed @('automatic_jobs','automatic_legacy_ide_metadata_conversion','automatic_engine_handoff','daily_background_updates') -Context 'automation'
         foreach ($flag in @('automatic_jobs','automatic_legacy_ide_metadata_conversion','automatic_engine_handoff','daily_background_updates')) {
             if ($Document.automation[$flag] -isnot [bool]) { throw ('automation.{0} must be Boolean.' -f $flag) }
         }
     }
-    if ($Document.ContainsKey('generation')) {
+    if ((Test-SharnouMapContains -Map $Document -Key 'generation')) {
         Assert-SharnouKeys -Object $Document.generation -Required @('mode','source','domains','output') -Allowed @('mode','source','domains','output') -Context 'generation'
         Assert-SharnouString -Value $Document.generation.mode -Context 'generation.mode'
         Assert-SharnouRelativePath -Path $Document.generation.source -Context 'generation.source'
         Assert-SharnouRelativePath -Path $Document.generation.output -Context 'generation.output'
         Assert-SharnouStringArray -Value $Document.generation.domains -Context 'generation.domains'
     }
-    if ($Document.ContainsKey('launch_contract')) {
+    if ((Test-SharnouMapContains -Map $Document -Key 'launch_contract')) {
         Assert-SharnouKeys -Object $Document.launch_contract -Required @('development_entrypoint','direct_engine_launch_required','local_folder_workspace_required','ide_required_for_engine_launch','player_entrypoint','player_entrypoint_requires_engine_or_ide','qualification_status','implementation_gates') -Allowed @('development_entrypoint','direct_engine_launch_required','local_folder_workspace_required','ide_required_for_engine_launch','player_entrypoint','player_entrypoint_requires_engine_or_ide','qualification_status','implementation_gates') -Context 'launch_contract'
         if ($Document.launch_contract.development_entrypoint -cne 'SharnouEngine.exe' -or $Document.launch_contract.ide_required_for_engine_launch -ne $false -or $Document.launch_contract.player_entrypoint_requires_engine_or_ide -ne $false) { throw 'Launch contract must keep Engine direct launch and standalone player launch independent of the IDE.' }
         Assert-SharnouStringArray -Value $Document.launch_contract.implementation_gates -Context 'launch_contract.implementation_gates'
     }
-    if ($Document.ContainsKey('project_schema_compatibility')) {
+    if ((Test-SharnouMapContains -Map $Document -Key 'project_schema_compatibility')) {
         Assert-SharnouKeys -Object $Document.project_schema_compatibility -Required @('canonical_new_project_schema','legacy_import_schema','legacy_migration','preserve_original','reject_unknown_major_versions','silent_coercion','bytecode_schema','bytecode_is_separate_contract','migration_implementation_status') -Allowed @('canonical_new_project_schema','legacy_import_schema','legacy_migration','preserve_original','reject_unknown_major_versions','silent_coercion','bytecode_schema','bytecode_is_separate_contract','migration_implementation_status') -Context 'project_schema_compatibility'
         if ($Document.project_schema_compatibility.canonical_new_project_schema -cne 'sharnou-project/2' -or $Document.project_schema_compatibility.bytecode_schema -cne 'sharnou-bytecode/1' -or $Document.project_schema_compatibility.silent_coercion -ne $false) { throw 'Project schema compatibility contract is inconsistent.' }
     }
