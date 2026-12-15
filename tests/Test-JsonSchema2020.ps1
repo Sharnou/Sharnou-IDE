@@ -51,10 +51,11 @@ $v1SimplePath = Join-Path $fixtureRoot 'honour-war-v1-ide-protocol.json'
 $v1ManifestPath = Join-Path $fixtureRoot 'honour-war-v1-project-manifest.json'
 $v2MainPath = Join-Path $fixtureRoot 'honour-war-main-project-v2.json'
 $v2Pr17Path = Join-Path $fixtureRoot 'honour-war-pr17-project-v2.json'
+$mainSppPath = Join-Path $fixtureRoot 'honour-war-main.spp'
 $serviceRequestPath = Join-Path $fixtureRoot 'ide-spp-service-compile-request-v1.json'
 $serviceResponsePath = Join-Path $fixtureRoot 'ide-spp-service-response-v1.json'
 
-Check 'all three contracts declare Draft 2020-12 and pass fail-closed schema-definition validation' {
+Check 'all four contracts declare Draft 2020-12 and pass fail-closed schema-definition validation' {
     foreach ($schema in @($v1Schema,$v2Schema,$bytecodeSchema,$serviceSchema)) {
         if ($schema['$schema'] -cne 'https://json-schema.org/draft/2020-12/schema') { throw 'Wrong schema dialect.' }
         Assert-SharnouSchema2020Definition -Schema $schema -Root $schema
@@ -148,11 +149,11 @@ $sourceRoot = Join-Path $env:TEMP ('spp-schema-migrate-' + [Guid]::NewGuid().ToS
 New-Item -ItemType Directory -Path $sourceRoot -Force | Out-Null
 try {
     foreach ($entry in @(
-        [pscustomobject]@{ Name='v1 IDE protocol'; Path=$v1SimplePath; Profile='honour-war-v1-ide-protocol/1' },
-        [pscustomobject]@{ Name='v1 project manifest'; Path=$v1ManifestPath; Profile='honour-war-v1-project-manifest/1' }
+        [pscustomobject]@{ Name='v1 IDE protocol'; Path=$v1SimplePath; FileName='v1-ide-protocol.json'; Profile='honour-war-v1-ide-protocol/1' },
+        [pscustomobject]@{ Name='v1 project manifest'; Path=$v1ManifestPath; FileName='v1-project-manifest.json'; Profile='honour-war-v1-project-manifest/1' }
     )) {
         Check ("{0} migrates through its explicit profile and validates as v2" -f $entry.Name) {
-            $input = Join-Path $sourceRoot ($entry.Profile + '.json')
+            $input = Join-Path $sourceRoot $entry.FileName
             $outputA = Join-Path $sourceRoot ($entry.Profile + '.v2-a.json')
             $outputB = Join-Path $sourceRoot ($entry.Profile + '.v2-b.json')
             Copy-Item -LiteralPath $entry.Path -Destination $input
@@ -195,7 +196,7 @@ New-Item -ItemType Directory -Path $realProject -Force | Out-Null
 New-Item -ItemType Directory -Path $realAssets -Force | Out-Null
 try {
     $realSource = Join-Path $realProject 'full-game.spp'
-    Copy-Item -LiteralPath $fixture -Destination $realSource
+    Copy-Item -LiteralPath $mainSppPath -Destination $realSource
     [IO.File]::WriteAllBytes((Join-Path $realAssets 'player.avif'),[Text.Encoding]::ASCII.GetBytes('FIXTURE_ONLY_HASH_INPUT_NOT_AN_AVIF_IMAGE'))
     Check 'compiled real Honour War SPP bytecode validates against formal bytecode schema' {
         $output = Join-Path $realRoot 'Build\honour-war.bytecode.json'
