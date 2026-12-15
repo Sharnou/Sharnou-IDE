@@ -1,6 +1,9 @@
 param([string]$EvidenceDirectory = '')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($env:OS -ne 'Windows_NT') { throw 'IDE-SPP-01 regression requires Windows.' }
+if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) { throw 'IDE-SPP-01 regression requires Windows PowerShell 5.1.' }
+if ([IntPtr]::Size -ne 8) { throw 'IDE-SPP-01 regression requires a 64-bit process.' }
 . (Join-Path $PSScriptRoot '..\src\ProjectProtocol.ps1')
 
 $script:Pass = 0
@@ -240,7 +243,18 @@ $report = [ordered]@{
         os=[Environment]::OSVersion.VersionString
         powershell=$PSVersionTable.PSVersion.ToString()
         process_architecture=[IntPtr]::Size * 8
+        runner_os=$env:RUNNER_OS
+        runner_image=$env:ImageOS
+        source_commit=$env:GITHUB_SHA
+        source_ref=$env:GITHUB_REF
     }
+    inputs=@(
+        foreach ($relative in @('src/ProjectProtocol.ps1','contracts/sharnou-project-2.schema.json','contracts/sharnou-bytecode-1.schema.json','tests/Test-ProjectProtocol.ps1','tests/fixtures/honour-war-main-project-v2.json','tests/fixtures/honour-war-pr17-project-v2.json','tests/fixtures/project-v1-schema-label-profile.json')) {
+            $path = Join-Path $PSScriptRoot ('..\\' + $relative.Replace('/',[IO.Path]::DirectorySeparatorChar))
+            $item = Get-Item -LiteralPath $path
+            [ordered]@{ path=$relative; bytes=[long]$item.Length; sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+        }
+    )
     cases=$script:Results.ToArray()
     passed=$script:Pass
     failed=$script:Fail
