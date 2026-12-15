@@ -5,7 +5,7 @@
 **Standalone game product:** `GameName.exe`  
 **IDE source repository:** `Sharnou/Sharnou-IDE`  
 **Current repository candidate:** `implementation/ide-spp-01-strict-project-contract`  
-**Exact repository test HEAD:** `408b3ebf293eb6d729562c14d769e11ae4f7d2cb`
+**Exact repository test HEAD:** `ceeb0ce837a38eac4aca3bfeed044fc3bde9dc73`
 
 ## 1. Non-negotiable product boundary
 
@@ -28,7 +28,7 @@ The repository-level Project/SPP candidate is bounded and Windows-tested:
 - Versioned Project/SPP request/response data schema.
 - Windows Server 2022 / PowerShell 5.1 exact-head suite: 37 base + 13 extended + 21 schema/migration/service cases = **71 PASS / 0 FAIL**.
 
-Exact evidence: [Windows run 49676973845](https://github.com/Sharnou/Sharnou-IDE/actions/runs/49676973845), source HEAD `408b3ebf293eb6d729562c14d769e11ae4f7d2cb`, artifact ID `16943263010`, SHA-256 `4ae1eec0e1de4ab3cb05eb0efab9633b0f10990ca9f40d52000f96d6635ea411`.
+Exact evidence: [Windows run 49677516615](https://github.com/Sharnou/Sharnou-IDE/actions/runs/49677516615), source HEAD `ceeb0ce837a38eac4aca3bfeed044fc3bde9dc73`, artifact ID `16944877644`, SHA-256 `becae414880b84ad72eb12f2657007d602b32ed0d81481c16f96c4e5a35fc93a`.
 
 This qualifies only the bounded repository candidate. The service schema is not an ABI, the PowerShell implementation is not product code, and the bytecode is not executed by `SharnouEngine.exe`. #9's acceptance has therefore been corrected to stop at the repository contract and test boundary. Native integration is exclusively in #17.
 
