@@ -246,8 +246,466 @@ Run-Positive 'actual Honour War main SPP program compiles to bytecode v1' {
         $out = Join-Path $realRoot 'Build\honour-war.real.bytecode.json'
         $summary = ConvertTo-SharnouBytecodeFile -Source $realSource -ProjectRoot $realRoot -ProjectId honour-war -Output $out -VerifyAssets
         $bytecode = Read-SharnouJsonFile -Path $out
-        [void](Test-SharnouBytecodeDocument -Document $bytecode)
+        if ($bytecode.schema -cne 'sharnou-bytecode/1' -or $bytecode.project_id -cne 'honour-war') { throw 'Honour War bytecode schema or project identity mismatch.' }
         if ($summary.command_count -ne 22 -or $bytecode.commands.Count -ne 22) { throw 'Honour War main SPP command count is not 22.' }
+        if ($bytecode.source.sha256 -notmatch '^[a-f0-9]{64}        if ($bytecode.source.path -cne 'Tools/SharnouIDE/project/full-game.spp') { throw 'Bytecode did not bind the canonical Honour War SPP source path.' }
+    } finally {
+        Remove-Item -LiteralPath $realRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+$rootA = New-TestRoot -Base $env:TEMP -SppText $spp
+$rootB = New-TestRoot -Base $env:TEMP -SppText $spp
+try {
+    $sourceA = Join-Path $rootA 'Tools\SharnouIDE\project\main.spp'
+    $sourceB = Join-Path $rootB 'Tools\SharnouIDE\project\main.spp'
+    Run-Positive 'SPP tokenizer and grammar accept quoted spaces and comments' {
+        $doc = ConvertFrom-SharnouSpp -Source $sourceA -ProjectRoot $rootA -ProjectId 'honour-war' -VerifyAssets
+        if ($doc.schema -cne 'sharnou-bytecode/1' -or $doc.commands.Count -ne 7) { throw 'Unexpected SPP bytecode command count/schema.' }
+        if ($doc.source.path -match '^[A-Za-z]:|^/') { throw 'Bytecode contains absolute source path.' }
+    }
+    Run-Positive 'bytecode binds asset content SHA-256 and invalidates on byte changes' {
+        $sourceDoc = ConvertFrom-SharnouSpp -Source $sourceA -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+        $firstAsset = @($sourceDoc.commands | Where-Object { $_.op -eq 'texture_avif' })[0]
+        $assetFile = Join-Path $rootA 'assets\ui\player.avif'
+        try {
+            [IO.File]::WriteAllBytes($assetFile,[Text.Encoding]::ASCII.GetBytes('CHANGED_FIXTURE_BYTES_NOT_AN_AVIF_IMAGE'))
+            $secondDoc = ConvertFrom-SharnouSpp -Source $sourceA -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+            $secondAsset = @($secondDoc.commands | Where-Object { $_.op -eq 'texture_avif' })[0]
+            if ($firstAsset.asset_sha256 -ceq $secondAsset.asset_sha256) { throw 'Asset content change did not change its bytecode SHA-256.' }
+            $secondAsset = @($secondDoc.commands | Where-Object { $_.op -eq 'texture_avif' })[0]
+            if ($secondAsset.asset_sha256 -notmatch '^[a-f0-9]{64}        } finally {
+            [IO.File]::WriteAllBytes($assetFile,[Text.Encoding]::ASCII.GetBytes('FIXTURE_ONLY_HASH_INPUT_NOT_AN_AVIF_IMAGE'))
+        }
+    }
+    Run-Positive 'duplicate project binding is rejected' {
+        $bad = Join-Path $rootA 'duplicate-bind.spp'
+        Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "project_bind honour-war" + [char]10)
+        $rejected = $false
+        try { ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war | Out-Null } catch { $rejected = $true }
+        if (-not $rejected) { throw 'Duplicate project_bind was accepted.' }
+    }
+    Run-Positive 'SPP source emits content-hash-bound bytecode' {
+        $a = ConvertTo-SharnouBytecodeFile -Source $sourceA -ProjectRoot $rootA -ProjectId 'honour-war' -Output (Join-Path $rootA 'Build\honour-war.bytecode.json') -VerifyAssets
+        if ($a.source_sha256 -notmatch '^[a-f0-9]{64}$' -or $a.output_sha256 -notmatch '^[a-f0-9]{64}$') { throw 'Missing source/output SHA-256.' }
+    }
+    Run-Positive 'unchanged relative inputs produce byte-identical cross-workspace bytecode' {
+        $outA = Join-Path $rootA 'Build\same.json'
+        $outB = Join-Path $rootB 'Build\same.json'
+        $null = ConvertTo-SharnouBytecodeFile -Source $sourceA -ProjectRoot $rootA -ProjectId 'honour-war' -Output $outA -VerifyAssets
+        $null = ConvertTo-SharnouBytecodeFile -Source $sourceB -ProjectRoot $rootB -ProjectId 'honour-war' -Output $outB -VerifyAssets
+        $hashA = (Get-FileHash -LiteralPath $outA -Algorithm SHA256).Hash
+        $hashB = (Get-FileHash -LiteralPath $outB -Algorithm SHA256).Hash
+        if ($hashA -cne $hashB) { throw 'Cross-workspace bytecode hashes differ.' }
+        $bytes = [IO.File]::ReadAllText($outA)
+        if ($bytes.Contains($rootA) -or $bytes.Contains($rootB)) { throw 'Bytecode leaked an absolute workspace path.' }
+    }
+    Run-Negative 'unknown SPP operation rejected' {
+        $bad = Join-Path $rootA 'bad.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "unknown_op x" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP wrong arity rejected' {
+        $bad = Join-Path $rootA 'bad-arity.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "set_pos 1 2" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP locale-dependent decimal comma rejected' {
+        $bad = Join-Path $rootA 'bad-number.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "set_pos 1,5 2 3" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP project binding mismatch rejected' {
+        $bad = Join-Path $rootA 'bad-project.spp'; Write-Utf8NoBom $bad ("project_bind another-game" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP asset traversal rejected' {
+        $bad = Join-Path $rootA 'bad-path.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "texture_avif ../../outside.avif" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP missing referenced asset rejected when verification is enabled' {
+        $bad = Join-Path $rootA 'missing-asset.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "texture_avif assets/ui/missing.avif" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+    }
+    $outsideSourceRoot = Join-Path $env:TEMP ('spp-source-target-' + [Guid]::NewGuid().ToString('N'))
+    $sourceJunction = Join-Path $rootA 'linked-source'
+    New-Item -ItemType Directory -Path $outsideSourceRoot -Force | Out-Null
+    $externalSource = Join-Path $outsideSourceRoot 'outside.spp'
+    Write-Utf8NoBom $externalSource ("project_bind honour-war" + [char]10)
+    New-Item -ItemType Junction -Path $sourceJunction -Target $outsideSourceRoot -ErrorAction Stop | Out-Null
+    try {
+        Run-NegativeExpected 'SPP source under a reparse-point directory rejected' 'Reparse point in project path' {
+            ConvertFrom-SharnouSpp -Source (Join-Path $sourceJunction 'outside.spp') -ProjectRoot $rootA -ProjectId honour-war
+        }
+    } finally {
+        if ([IO.Directory]::Exists($sourceJunction)) { [IO.Directory]::Delete($sourceJunction,$false) }
+        Remove-Item -LiteralPath $outsideSourceRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    $outsideAssetRoot = Join-Path $env:TEMP ('spp-asset-target-' + [Guid]::NewGuid().ToString('N'))
+    $assetJunction = Join-Path $rootA 'assets\linked-ui'
+    New-Item -ItemType Directory -Path $outsideAssetRoot -Force | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $outsideAssetRoot 'player.avif'),[Text.Encoding]::ASCII.GetBytes('FIXTURE_BYTES_NOT_AVIF'))
+    New-Item -ItemType Junction -Path $assetJunction -Target $outsideAssetRoot -ErrorAction Stop | Out-Null
+    try {
+        $junctionSpp = Join-Path $rootA 'junction-asset.spp'
+        Write-Utf8NoBom $junctionSpp ("project_bind honour-war" + [char]10 + "texture_avif assets/linked-ui/player.avif" + [char]10)
+        Run-NegativeExpected 'SPP asset below a reparse-point directory rejected' 'Reparse point in project path' {
+            ConvertFrom-SharnouSpp -Source $junctionSpp -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+        }
+    } finally {
+        if ([IO.Directory]::Exists($assetJunction)) { [IO.Directory]::Delete($assetJunction,$false) }
+        Remove-Item -LiteralPath $outsideAssetRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Run-Negative 'SPP source outside project root rejected' {
+        $outside = Join-Path $env:TEMP ('outside-' + [Guid]::NewGuid().ToString('N') + '.spp')
+        Write-Utf8NoBom $outside ("project_bind honour-war" + [char]10)
+        try { ConvertFrom-SharnouSpp -Source $outside -ProjectRoot $rootA -ProjectId honour-war }
+        finally { Remove-Item $outside -Force -ErrorAction SilentlyContinue }
+    }
+    Run-Positive 'failed SPP compile preserves prior output' {
+        $output = Join-Path $rootA 'Build\known-good.json'
+        New-Item -ItemType Directory -Path (Split-Path $output) -Force | Out-Null
+        Write-Utf8NoBom $output 'KNOWN-GOOD-OUTPUT'
+        $bad = Join-Path $rootA 'bad-preserve.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "not_supported x" + [char]10)
+        try {
+            ConvertTo-SharnouBytecodeFile -Source $bad -ProjectRoot $rootA -ProjectId honour-war -Output $output
+            throw 'Unexpected compilation success.'
+        } catch {
+            if ($_.Exception.Message -eq 'Unexpected compilation success.') { throw }
+        }
+        if ([IO.File]::ReadAllText($output) -cne 'KNOWN-GOOD-OUTPUT') { throw 'Prior output was modified after failed compilation.' }
+    }
+} finally {
+    Remove-Item -LiteralPath $rootA -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $rootB -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+$resultText = if ($script:Fail -eq 0) { 'PASS' } else { 'FAIL' }
+$report = [ordered]@{
+    schema='sharnou-ide-spp-regression/1'
+    host=[ordered]@{
+        os=[Environment]::OSVersion.VersionString
+        powershell=$PSVersionTable.PSVersion.ToString()
+        process_architecture=[IntPtr]::Size * 8
+        runner_os=$env:RUNNER_OS
+        runner_image=$env:ImageOS
+        source_commit=$env:GITHUB_SHA
+        source_ref=$env:GITHUB_REF
+    }
+    inputs=@(
+        foreach ($relative in @('src/ProjectProtocol.ps1','contracts/sharnou-project-2.schema.json','contracts/sharnou-bytecode-1.schema.json','tests/Test-ProjectProtocol.ps1','src/Compile-Spp.ps1','src/SharnouIDE.ps1','tests/fixtures/honour-war-main-project-v2.json','tests/fixtures/honour-war-pr17-project-v2.json','tests/fixtures/project-v1-schema-label-profile.json','tests/fixtures/honour-war-main.spp')) {
+            $path = Join-Path $PSScriptRoot ('..\' + $relative.Replace('/',[IO.Path]::DirectorySeparatorChar))
+            $item = Get-Item -LiteralPath $path
+            [ordered]@{ path=$relative; bytes=[long]$item.Length; sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+        }
+    )
+    cases=$script:Results.ToArray()
+    passed=$script:Pass
+    failed=$script:Fail
+    result=$resultText
+}
+if (-not [string]::IsNullOrWhiteSpace($EvidenceDirectory)) {
+    New-Item -ItemType Directory -Path $EvidenceDirectory -Force | Out-Null
+    $json = ConvertTo-Json -InputObject $report -Depth 12
+    [IO.File]::WriteAllText((Join-Path $EvidenceDirectory 'ProjectProtocolRegression.json'),$json,[Text.UTF8Encoding]::new($false))
+}
+Write-Host ("TOTAL: {0} PASS / {1} FAIL" -f $script:Pass,$script:Fail)
+if ($script:Fail -gt 0) { throw ('IDE-SPP-01 regression failed: {0} failed cases.' -f $script:Fail) }
+) { throw 'Honour War bytecode source SHA-256 missing or invalid.' }
+        if ($bytecode.source.path -cne 'Tools/SharnouIDE/project/full-game.spp') { throw 'Bytecode did not bind the canonical Honour War SPP source path.' }
+    } finally {
+        Remove-Item -LiteralPath $realRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+$rootA = New-TestRoot -Base $env:TEMP -SppText $spp
+$rootB = New-TestRoot -Base $env:TEMP -SppText $spp
+try {
+    $sourceA = Join-Path $rootA 'Tools\SharnouIDE\project\main.spp'
+    $sourceB = Join-Path $rootB 'Tools\SharnouIDE\project\main.spp'
+    Run-Positive 'SPP tokenizer and grammar accept quoted spaces and comments' {
+        $doc = ConvertFrom-SharnouSpp -Source $sourceA -ProjectRoot $rootA -ProjectId 'honour-war' -VerifyAssets
+        if ($doc.schema -cne 'sharnou-bytecode/1' -or $doc.commands.Count -ne 7) { throw 'Unexpected SPP bytecode command count/schema.' }
+        if ($doc.source.path -match '^[A-Za-z]:|^/') { throw 'Bytecode contains absolute source path.' }
+    }
+    Run-Positive 'bytecode binds asset content SHA-256 and invalidates on byte changes' {
+        $sourceDoc = ConvertFrom-SharnouSpp -Source $sourceA -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+        $firstAsset = @($sourceDoc.commands | Where-Object { $_.op -eq 'texture_avif' })[0]
+        $assetFile = Join-Path $rootA 'assets\ui\player.avif'
+        try {
+            [IO.File]::WriteAllBytes($assetFile,[Text.Encoding]::ASCII.GetBytes('CHANGED_FIXTURE_BYTES_NOT_AN_AVIF_IMAGE'))
+            $secondDoc = ConvertFrom-SharnouSpp -Source $sourceA -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+            $secondAsset = @($secondDoc.commands | Where-Object { $_.op -eq 'texture_avif' })[0]
+            if ($firstAsset.asset_sha256 -ceq $secondAsset.asset_sha256) { throw 'Asset content change did not change its bytecode SHA-256.' }
+            [void](Test-SharnouBytecodeDocument -Document $secondDoc)
+        } finally {
+            [IO.File]::WriteAllBytes($assetFile,[Text.Encoding]::ASCII.GetBytes('FIXTURE_ONLY_HASH_INPUT_NOT_AN_AVIF_IMAGE'))
+        }
+    }
+    Run-Positive 'duplicate project binding is rejected' {
+        $bad = Join-Path $rootA 'duplicate-bind.spp'
+        Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "project_bind honour-war" + [char]10)
+        $rejected = $false
+        try { ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war | Out-Null } catch { $rejected = $true }
+        if (-not $rejected) { throw 'Duplicate project_bind was accepted.' }
+    }
+    Run-Positive 'SPP source emits content-hash-bound bytecode' {
+        $a = ConvertTo-SharnouBytecodeFile -Source $sourceA -ProjectRoot $rootA -ProjectId 'honour-war' -Output (Join-Path $rootA 'Build\honour-war.bytecode.json') -VerifyAssets
+        if ($a.source_sha256 -notmatch '^[a-f0-9]{64}$' -or $a.output_sha256 -notmatch '^[a-f0-9]{64}$') { throw 'Missing source/output SHA-256.' }
+    }
+    Run-Positive 'unchanged relative inputs produce byte-identical cross-workspace bytecode' {
+        $outA = Join-Path $rootA 'Build\same.json'
+        $outB = Join-Path $rootB 'Build\same.json'
+        $null = ConvertTo-SharnouBytecodeFile -Source $sourceA -ProjectRoot $rootA -ProjectId 'honour-war' -Output $outA -VerifyAssets
+        $null = ConvertTo-SharnouBytecodeFile -Source $sourceB -ProjectRoot $rootB -ProjectId 'honour-war' -Output $outB -VerifyAssets
+        $hashA = (Get-FileHash -LiteralPath $outA -Algorithm SHA256).Hash
+        $hashB = (Get-FileHash -LiteralPath $outB -Algorithm SHA256).Hash
+        if ($hashA -cne $hashB) { throw 'Cross-workspace bytecode hashes differ.' }
+        $bytes = [IO.File]::ReadAllText($outA)
+        if ($bytes.Contains($rootA) -or $bytes.Contains($rootB)) { throw 'Bytecode leaked an absolute workspace path.' }
+    }
+    Run-Negative 'unknown SPP operation rejected' {
+        $bad = Join-Path $rootA 'bad.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "unknown_op x" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP wrong arity rejected' {
+        $bad = Join-Path $rootA 'bad-arity.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "set_pos 1 2" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP locale-dependent decimal comma rejected' {
+        $bad = Join-Path $rootA 'bad-number.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "set_pos 1,5 2 3" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP project binding mismatch rejected' {
+        $bad = Join-Path $rootA 'bad-project.spp'; Write-Utf8NoBom $bad ("project_bind another-game" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP asset traversal rejected' {
+        $bad = Join-Path $rootA 'bad-path.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "texture_avif ../../outside.avif" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP missing referenced asset rejected when verification is enabled' {
+        $bad = Join-Path $rootA 'missing-asset.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "texture_avif assets/ui/missing.avif" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+    }
+    $outsideSourceRoot = Join-Path $env:TEMP ('spp-source-target-' + [Guid]::NewGuid().ToString('N'))
+    $sourceJunction = Join-Path $rootA 'linked-source'
+    New-Item -ItemType Directory -Path $outsideSourceRoot -Force | Out-Null
+    $externalSource = Join-Path $outsideSourceRoot 'outside.spp'
+    Write-Utf8NoBom $externalSource ("project_bind honour-war" + [char]10)
+    New-Item -ItemType Junction -Path $sourceJunction -Target $outsideSourceRoot -ErrorAction Stop | Out-Null
+    try {
+        Run-NegativeExpected 'SPP source under a reparse-point directory rejected' 'Reparse point in project path' {
+            ConvertFrom-SharnouSpp -Source (Join-Path $sourceJunction 'outside.spp') -ProjectRoot $rootA -ProjectId honour-war
+        }
+    } finally {
+        if ([IO.Directory]::Exists($sourceJunction)) { [IO.Directory]::Delete($sourceJunction,$false) }
+        Remove-Item -LiteralPath $outsideSourceRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    $outsideAssetRoot = Join-Path $env:TEMP ('spp-asset-target-' + [Guid]::NewGuid().ToString('N'))
+    $assetJunction = Join-Path $rootA 'assets\linked-ui'
+    New-Item -ItemType Directory -Path $outsideAssetRoot -Force | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $outsideAssetRoot 'player.avif'),[Text.Encoding]::ASCII.GetBytes('FIXTURE_BYTES_NOT_AVIF'))
+    New-Item -ItemType Junction -Path $assetJunction -Target $outsideAssetRoot -ErrorAction Stop | Out-Null
+    try {
+        $junctionSpp = Join-Path $rootA 'junction-asset.spp'
+        Write-Utf8NoBom $junctionSpp ("project_bind honour-war" + [char]10 + "texture_avif assets/linked-ui/player.avif" + [char]10)
+        Run-NegativeExpected 'SPP asset below a reparse-point directory rejected' 'Reparse point in project path' {
+            ConvertFrom-SharnouSpp -Source $junctionSpp -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+        }
+    } finally {
+        if ([IO.Directory]::Exists($assetJunction)) { [IO.Directory]::Delete($assetJunction,$false) }
+        Remove-Item -LiteralPath $outsideAssetRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Run-Negative 'SPP source outside project root rejected' {
+        $outside = Join-Path $env:TEMP ('outside-' + [Guid]::NewGuid().ToString('N') + '.spp')
+        Write-Utf8NoBom $outside ("project_bind honour-war" + [char]10)
+        try { ConvertFrom-SharnouSpp -Source $outside -ProjectRoot $rootA -ProjectId honour-war }
+        finally { Remove-Item $outside -Force -ErrorAction SilentlyContinue }
+    }
+    Run-Positive 'failed SPP compile preserves prior output' {
+        $output = Join-Path $rootA 'Build\known-good.json'
+        New-Item -ItemType Directory -Path (Split-Path $output) -Force | Out-Null
+        Write-Utf8NoBom $output 'KNOWN-GOOD-OUTPUT'
+        $bad = Join-Path $rootA 'bad-preserve.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "not_supported x" + [char]10)
+        try {
+            ConvertTo-SharnouBytecodeFile -Source $bad -ProjectRoot $rootA -ProjectId honour-war -Output $output
+            throw 'Unexpected compilation success.'
+        } catch {
+            if ($_.Exception.Message -eq 'Unexpected compilation success.') { throw }
+        }
+        if ([IO.File]::ReadAllText($output) -cne 'KNOWN-GOOD-OUTPUT') { throw 'Prior output was modified after failed compilation.' }
+    }
+} finally {
+    Remove-Item -LiteralPath $rootA -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $rootB -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+$resultText = if ($script:Fail -eq 0) { 'PASS' } else { 'FAIL' }
+$report = [ordered]@{
+    schema='sharnou-ide-spp-regression/1'
+    host=[ordered]@{
+        os=[Environment]::OSVersion.VersionString
+        powershell=$PSVersionTable.PSVersion.ToString()
+        process_architecture=[IntPtr]::Size * 8
+        runner_os=$env:RUNNER_OS
+        runner_image=$env:ImageOS
+        source_commit=$env:GITHUB_SHA
+        source_ref=$env:GITHUB_REF
+    }
+    inputs=@(
+        foreach ($relative in @('src/ProjectProtocol.ps1','contracts/sharnou-project-2.schema.json','contracts/sharnou-bytecode-1.schema.json','tests/Test-ProjectProtocol.ps1','src/Compile-Spp.ps1','src/SharnouIDE.ps1','tests/fixtures/honour-war-main-project-v2.json','tests/fixtures/honour-war-pr17-project-v2.json','tests/fixtures/project-v1-schema-label-profile.json','tests/fixtures/honour-war-main.spp')) {
+            $path = Join-Path $PSScriptRoot ('..\' + $relative.Replace('/',[IO.Path]::DirectorySeparatorChar))
+            $item = Get-Item -LiteralPath $path
+            [ordered]@{ path=$relative; bytes=[long]$item.Length; sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+        }
+    )
+    cases=$script:Results.ToArray()
+    passed=$script:Pass
+    failed=$script:Fail
+    result=$resultText
+}
+if (-not [string]::IsNullOrWhiteSpace($EvidenceDirectory)) {
+    New-Item -ItemType Directory -Path $EvidenceDirectory -Force | Out-Null
+    $json = ConvertTo-Json -InputObject $report -Depth 12
+    [IO.File]::WriteAllText((Join-Path $EvidenceDirectory 'ProjectProtocolRegression.json'),$json,[Text.UTF8Encoding]::new($false))
+}
+Write-Host ("TOTAL: {0} PASS / {1} FAIL" -f $script:Pass,$script:Fail)
+if ($script:Fail -gt 0) { throw ('IDE-SPP-01 regression failed: {0} failed cases.' -f $script:Fail) }
+ -or $secondAsset.asset_bytes -lt 0) { throw 'Bytecode did not emit valid asset identity fields.' }
+        } finally {
+            [IO.File]::WriteAllBytes($assetFile,[Text.Encoding]::ASCII.GetBytes('FIXTURE_ONLY_HASH_INPUT_NOT_AN_AVIF_IMAGE'))
+        }
+    }
+    Run-Positive 'duplicate project binding is rejected' {
+        $bad = Join-Path $rootA 'duplicate-bind.spp'
+        Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "project_bind honour-war" + [char]10)
+        $rejected = $false
+        try { ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war | Out-Null } catch { $rejected = $true }
+        if (-not $rejected) { throw 'Duplicate project_bind was accepted.' }
+    }
+    Run-Positive 'SPP source emits content-hash-bound bytecode' {
+        $a = ConvertTo-SharnouBytecodeFile -Source $sourceA -ProjectRoot $rootA -ProjectId 'honour-war' -Output (Join-Path $rootA 'Build\honour-war.bytecode.json') -VerifyAssets
+        if ($a.source_sha256 -notmatch '^[a-f0-9]{64}$' -or $a.output_sha256 -notmatch '^[a-f0-9]{64}$') { throw 'Missing source/output SHA-256.' }
+    }
+    Run-Positive 'unchanged relative inputs produce byte-identical cross-workspace bytecode' {
+        $outA = Join-Path $rootA 'Build\same.json'
+        $outB = Join-Path $rootB 'Build\same.json'
+        $null = ConvertTo-SharnouBytecodeFile -Source $sourceA -ProjectRoot $rootA -ProjectId 'honour-war' -Output $outA -VerifyAssets
+        $null = ConvertTo-SharnouBytecodeFile -Source $sourceB -ProjectRoot $rootB -ProjectId 'honour-war' -Output $outB -VerifyAssets
+        $hashA = (Get-FileHash -LiteralPath $outA -Algorithm SHA256).Hash
+        $hashB = (Get-FileHash -LiteralPath $outB -Algorithm SHA256).Hash
+        if ($hashA -cne $hashB) { throw 'Cross-workspace bytecode hashes differ.' }
+        $bytes = [IO.File]::ReadAllText($outA)
+        if ($bytes.Contains($rootA) -or $bytes.Contains($rootB)) { throw 'Bytecode leaked an absolute workspace path.' }
+    }
+    Run-Negative 'unknown SPP operation rejected' {
+        $bad = Join-Path $rootA 'bad.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "unknown_op x" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP wrong arity rejected' {
+        $bad = Join-Path $rootA 'bad-arity.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "set_pos 1 2" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP locale-dependent decimal comma rejected' {
+        $bad = Join-Path $rootA 'bad-number.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "set_pos 1,5 2 3" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP project binding mismatch rejected' {
+        $bad = Join-Path $rootA 'bad-project.spp'; Write-Utf8NoBom $bad ("project_bind another-game" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP asset traversal rejected' {
+        $bad = Join-Path $rootA 'bad-path.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "texture_avif ../../outside.avif" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war
+    }
+    Run-Negative 'SPP missing referenced asset rejected when verification is enabled' {
+        $bad = Join-Path $rootA 'missing-asset.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "texture_avif assets/ui/missing.avif" + [char]10)
+        ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+    }
+    $outsideSourceRoot = Join-Path $env:TEMP ('spp-source-target-' + [Guid]::NewGuid().ToString('N'))
+    $sourceJunction = Join-Path $rootA 'linked-source'
+    New-Item -ItemType Directory -Path $outsideSourceRoot -Force | Out-Null
+    $externalSource = Join-Path $outsideSourceRoot 'outside.spp'
+    Write-Utf8NoBom $externalSource ("project_bind honour-war" + [char]10)
+    New-Item -ItemType Junction -Path $sourceJunction -Target $outsideSourceRoot -ErrorAction Stop | Out-Null
+    try {
+        Run-NegativeExpected 'SPP source under a reparse-point directory rejected' 'Reparse point in project path' {
+            ConvertFrom-SharnouSpp -Source (Join-Path $sourceJunction 'outside.spp') -ProjectRoot $rootA -ProjectId honour-war
+        }
+    } finally {
+        if ([IO.Directory]::Exists($sourceJunction)) { [IO.Directory]::Delete($sourceJunction,$false) }
+        Remove-Item -LiteralPath $outsideSourceRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    $outsideAssetRoot = Join-Path $env:TEMP ('spp-asset-target-' + [Guid]::NewGuid().ToString('N'))
+    $assetJunction = Join-Path $rootA 'assets\linked-ui'
+    New-Item -ItemType Directory -Path $outsideAssetRoot -Force | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $outsideAssetRoot 'player.avif'),[Text.Encoding]::ASCII.GetBytes('FIXTURE_BYTES_NOT_AVIF'))
+    New-Item -ItemType Junction -Path $assetJunction -Target $outsideAssetRoot -ErrorAction Stop | Out-Null
+    try {
+        $junctionSpp = Join-Path $rootA 'junction-asset.spp'
+        Write-Utf8NoBom $junctionSpp ("project_bind honour-war" + [char]10 + "texture_avif assets/linked-ui/player.avif" + [char]10)
+        Run-NegativeExpected 'SPP asset below a reparse-point directory rejected' 'Reparse point in project path' {
+            ConvertFrom-SharnouSpp -Source $junctionSpp -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+        }
+    } finally {
+        if ([IO.Directory]::Exists($assetJunction)) { [IO.Directory]::Delete($assetJunction,$false) }
+        Remove-Item -LiteralPath $outsideAssetRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Run-Negative 'SPP source outside project root rejected' {
+        $outside = Join-Path $env:TEMP ('outside-' + [Guid]::NewGuid().ToString('N') + '.spp')
+        Write-Utf8NoBom $outside ("project_bind honour-war" + [char]10)
+        try { ConvertFrom-SharnouSpp -Source $outside -ProjectRoot $rootA -ProjectId honour-war }
+        finally { Remove-Item $outside -Force -ErrorAction SilentlyContinue }
+    }
+    Run-Positive 'failed SPP compile preserves prior output' {
+        $output = Join-Path $rootA 'Build\known-good.json'
+        New-Item -ItemType Directory -Path (Split-Path $output) -Force | Out-Null
+        Write-Utf8NoBom $output 'KNOWN-GOOD-OUTPUT'
+        $bad = Join-Path $rootA 'bad-preserve.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "not_supported x" + [char]10)
+        try {
+            ConvertTo-SharnouBytecodeFile -Source $bad -ProjectRoot $rootA -ProjectId honour-war -Output $output
+            throw 'Unexpected compilation success.'
+        } catch {
+            if ($_.Exception.Message -eq 'Unexpected compilation success.') { throw }
+        }
+        if ([IO.File]::ReadAllText($output) -cne 'KNOWN-GOOD-OUTPUT') { throw 'Prior output was modified after failed compilation.' }
+    }
+} finally {
+    Remove-Item -LiteralPath $rootA -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $rootB -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+$resultText = if ($script:Fail -eq 0) { 'PASS' } else { 'FAIL' }
+$report = [ordered]@{
+    schema='sharnou-ide-spp-regression/1'
+    host=[ordered]@{
+        os=[Environment]::OSVersion.VersionString
+        powershell=$PSVersionTable.PSVersion.ToString()
+        process_architecture=[IntPtr]::Size * 8
+        runner_os=$env:RUNNER_OS
+        runner_image=$env:ImageOS
+        source_commit=$env:GITHUB_SHA
+        source_ref=$env:GITHUB_REF
+    }
+    inputs=@(
+        foreach ($relative in @('src/ProjectProtocol.ps1','contracts/sharnou-project-2.schema.json','contracts/sharnou-bytecode-1.schema.json','tests/Test-ProjectProtocol.ps1','src/Compile-Spp.ps1','src/SharnouIDE.ps1','tests/fixtures/honour-war-main-project-v2.json','tests/fixtures/honour-war-pr17-project-v2.json','tests/fixtures/project-v1-schema-label-profile.json','tests/fixtures/honour-war-main.spp')) {
+            $path = Join-Path $PSScriptRoot ('..\' + $relative.Replace('/',[IO.Path]::DirectorySeparatorChar))
+            $item = Get-Item -LiteralPath $path
+            [ordered]@{ path=$relative; bytes=[long]$item.Length; sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+        }
+    )
+    cases=$script:Results.ToArray()
+    passed=$script:Pass
+    failed=$script:Fail
+    result=$resultText
+}
+if (-not [string]::IsNullOrWhiteSpace($EvidenceDirectory)) {
+    New-Item -ItemType Directory -Path $EvidenceDirectory -Force | Out-Null
+    $json = ConvertTo-Json -InputObject $report -Depth 12
+    [IO.File]::WriteAllText((Join-Path $EvidenceDirectory 'ProjectProtocolRegression.json'),$json,[Text.UTF8Encoding]::new($false))
+}
+Write-Host ("TOTAL: {0} PASS / {1} FAIL" -f $script:Pass,$script:Fail)
+if ($script:Fail -gt 0) { throw ('IDE-SPP-01 regression failed: {0} failed cases.' -f $script:Fail) }
+) { throw 'Honour War bytecode source SHA-256 missing or invalid.' }
         if ($bytecode.source.path -cne 'Tools/SharnouIDE/project/full-game.spp') { throw 'Bytecode did not bind the canonical Honour War SPP source path.' }
     } finally {
         Remove-Item -LiteralPath $realRoot -Recurse -Force -ErrorAction SilentlyContinue
