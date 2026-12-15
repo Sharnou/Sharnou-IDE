@@ -28,6 +28,18 @@ function Run-Negative([string]$Name,[scriptblock]$Action) {
     try { & $Action | Out-Null } catch { $thrown = $true }
     if ($thrown) { Record-Pass $Name } else { Record-Fail $Name 'Input was unexpectedly accepted.' }
 }
+function Run-NegativeExpected([string]$Name,[string]$ExpectedMessage,[scriptblock]$Action) {
+    try {
+        & $Action | Out-Null
+        Record-Fail $Name 'Input was unexpectedly accepted.'
+    } catch {
+        if ($_.Exception.Message -like ('*' + $ExpectedMessage + '*')) {
+            Record-Pass $Name
+        } else {
+            Record-Fail $Name ('Expected rejection reason "{0}", received "{1}".' -f $ExpectedMessage,$_.Exception.Message)
+        }
+    }
+}
 function Write-Utf8NoBom([string]$Path,[string]$Text) {
     [IO.File]::WriteAllText($Path,$Text,[Text.UTF8Encoding]::new($false))
 }
@@ -268,34 +280,35 @@ try {
         $bad = Join-Path $rootA 'missing-asset.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "texture_avif assets/ui/missing.avif" + [char]10)
         ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
     }
-    Run-Negative 'SPP source under a reparse-point directory rejected' {
-        $outside = Join-Path $env:TEMP ('spp-source-target-' + [Guid]::NewGuid().ToString('N'))
-        $link = Join-Path $rootA 'linked-source'
-        New-Item -ItemType Directory -Path $outside -Force | Out-Null
-        $externalSource = Join-Path $outside 'outside.spp'
-        Write-Utf8NoBom $externalSource ("project_bind honour-war" + [char]10)
-        try {
-            New-Item -ItemType Junction -Path $link -Target $outside -ErrorAction Stop | Out-Null
-            ConvertFrom-SharnouSpp -Source (Join-Path $link 'outside.spp') -ProjectRoot $rootA -ProjectId honour-war
-        } finally {
-            if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue }
-            Remove-Item -LiteralPath $outside -Recurse -Force -ErrorAction SilentlyContinue
+    $outsideSourceRoot = Join-Path $env:TEMP ('spp-source-target-' + [Guid]::NewGuid().ToString('N'))
+    $sourceJunction = Join-Path $rootA 'linked-source'
+    New-Item -ItemType Directory -Path $outsideSourceRoot -Force | Out-Null
+    $externalSource = Join-Path $outsideSourceRoot 'outside.spp'
+    Write-Utf8NoBom $externalSource ("project_bind honour-war" + [char]10)
+    New-Item -ItemType Junction -Path $sourceJunction -Target $outsideSourceRoot -ErrorAction Stop | Out-Null
+    try {
+        Run-NegativeExpected 'SPP source under a reparse-point directory rejected' 'Reparse point in project path' {
+            ConvertFrom-SharnouSpp -Source (Join-Path $sourceJunction 'outside.spp') -ProjectRoot $rootA -ProjectId honour-war
         }
+    } finally {
+        Remove-Item -LiteralPath $sourceJunction -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $outsideSourceRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
-    Run-Negative 'SPP asset below a reparse-point directory rejected' {
-        $outside = Join-Path $env:TEMP ('spp-asset-target-' + [Guid]::NewGuid().ToString('N'))
-        $link = Join-Path $rootA 'assets\linked-ui'
-        New-Item -ItemType Directory -Path $outside -Force | Out-Null
-        [IO.File]::WriteAllBytes((Join-Path $outside 'player.avif'),[Text.Encoding]::ASCII.GetBytes('FIXTURE_BYTES_NOT_AVIF'))
-        try {
-            New-Item -ItemType Junction -Path $link -Target $outside -ErrorAction Stop | Out-Null
-            $bad = Join-Path $rootA 'junction-asset.spp'
-            Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "texture_avif assets/linked-ui/player.avif" + [char]10)
-            ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
-        } finally {
-            if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue }
-            Remove-Item -LiteralPath $outside -Recurse -Force -ErrorAction SilentlyContinue
+
+    $outsideAssetRoot = Join-Path $env:TEMP ('spp-asset-target-' + [Guid]::NewGuid().ToString('N'))
+    $assetJunction = Join-Path $rootA 'assets\linked-ui'
+    New-Item -ItemType Directory -Path $outsideAssetRoot -Force | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $outsideAssetRoot 'player.avif'),[Text.Encoding]::ASCII.GetBytes('FIXTURE_BYTES_NOT_AVIF'))
+    New-Item -ItemType Junction -Path $assetJunction -Target $outsideAssetRoot -ErrorAction Stop | Out-Null
+    try {
+        $junctionSpp = Join-Path $rootA 'junction-asset.spp'
+        Write-Utf8NoBom $junctionSpp ("project_bind honour-war" + [char]10 + "texture_avif assets/linked-ui/player.avif" + [char]10)
+        Run-NegativeExpected 'SPP asset below a reparse-point directory rejected' 'Reparse point in project path' {
+            ConvertFrom-SharnouSpp -Source $junctionSpp -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
         }
+    } finally {
+        Remove-Item -LiteralPath $assetJunction -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $outsideAssetRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
     Run-Negative 'SPP source outside project root rejected' {
         $outside = Join-Path $env:TEMP ('outside-' + [Guid]::NewGuid().ToString('N') + '.spp')
