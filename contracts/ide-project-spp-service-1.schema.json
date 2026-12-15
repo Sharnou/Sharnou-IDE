@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sharnou/Sharnou-IDE/blob/main/contracts/ide-project-spp-service-1.schema.json",
+  "title": "Sharnou IDE Project/SPP in-process service data contract v1",
+  "description": "Language-neutral request/response envelopes for direct Engine-hosted calls. This is not a native ABI declaration or proof of product integration.",
+  "oneOf": [
+    {
+      "title": "capabilities-request",
+      "type": "object",
+      "required": ["schema", "message_kind", "request_id", "operation"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "const": "sharnou-ide-project-spp-message/1" },
+        "message_kind": { "const": "REQUEST" },
+        "request_id": { "$ref": "#/$defs/requestId" },
+        "operation": { "const": "CAPABILITIES" }
+      }
+    },
+    {
+      "title": "validate-project-request",
+      "type": "object",
+      "required": ["schema", "message_kind", "request_id", "operation", "workspace_id", "project_id", "manifest_path"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "const": "sharnou-ide-project-spp-message/1" },
+        "message_kind": { "const": "REQUEST" },
+        "request_id": { "$ref": "#/$defs/requestId" },
+        "operation": { "const": "VALIDATE_PROJECT" },
+        "workspace_id": { "$ref": "#/$defs/workspaceId" },
+        "project_id": { "$ref": "#/$defs/projectId" },
+        "manifest_path": { "$ref": "#/$defs/relativePath" }
+      }
+    },
+    {
+      "title": "migrate-project-request",
+      "type": "object",
+      "required": ["schema", "message_kind", "request_id", "operation", "workspace_id", "project_id", "source_path", "output_path"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "const": "sharnou-ide-project-spp-message/1" },
+        "message_kind": { "const": "REQUEST" },
+        "request_id": { "$ref": "#/$defs/requestId" },
+        "operation": { "const": "MIGRATE_PROJECT_V1_TO_V2" },
+        "workspace_id": { "$ref": "#/$defs/workspaceId" },
+        "project_id": { "$ref": "#/$defs/projectId" },
+        "source_path": { "$ref": "#/$defs/relativePath" },
+        "output_path": { "$ref": "#/$defs/relativePath" }
+      }
+    },
+    {
+      "title": "compile-spp-request",
+      "type": "object",
+      "required": ["schema", "message_kind", "request_id", "operation", "workspace_id", "project_id", "source_path", "output_path", "verify_assets"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "const": "sharnou-ide-project-spp-message/1" },
+        "message_kind": { "const": "REQUEST" },
+        "request_id": { "$ref": "#/$defs/requestId" },
+        "operation": { "const": "COMPILE_SPP" },
+        "workspace_id": { "$ref": "#/$defs/workspaceId" },
+        "project_id": { "$ref": "#/$defs/projectId" },
+        "source_path": { "$ref": "#/$defs/relativePath" },
+        "output_path": { "$ref": "#/$defs/relativePath" },
+        "verify_assets": { "type": "boolean" }
+      }
+    },
+    {
+      "title": "operation-response",
+      "type": "object",
+      "required": ["schema", "message_kind", "request_id", "operation_id", "operation", "status", "execution_boundary", "service", "inputs", "outputs", "diagnostics"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "const": "sharnou-ide-project-spp-message/1" },
+        "message_kind": { "const": "RESPONSE" },
+        "request_id": { "$ref": "#/$defs/requestId" },
+        "operation_id": { "$ref": "#/$defs/requestId" },
+        "operation": {
+          "oneOf": [
+            { "const": "CAPABILITIES" },
+            { "const": "VALIDATE_PROJECT" },
+            { "const": "MIGRATE_PROJECT_V1_TO_V2" },
+            { "const": "COMPILE_SPP" }
+          ]
+        },
+        "status": {
+          "oneOf": [
+            { "const": "SUCCEEDED" },
+            { "const": "REJECTED" },
+            { "const": "FAILED" },
+            { "const": "CANCELLED" }
+          ]
+        },
+        "execution_boundary": { "const": "IN_PROCESS_ENGINE_HOST" },
+        "service": {
+          "type": "object",
+          "required": ["service_id", "contract_version", "implementation_identity"],
+          "additionalProperties": false,
+          "properties": {
+            "service_id": { "const": "SHARNOU_IDE_PROJECT_SPP" },
+            "contract_version": { "const": "1.0.0" },
+            "implementation_identity": { "type": "string", "minLength": 1, "maxLength": 256 }
+          }
+        },
+        "inputs": {
+          "type": "array",
+          "maxItems": 256,
+          "items": { "$ref": "#/$defs/inputIdentity" }
+        },
+        "outputs": {
+          "type": "array",
+          "maxItems": 256,
+          "items": { "$ref": "#/$defs/outputIdentity" }
+        },
+        "diagnostics": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": { "$ref": "#/$defs/diagnostic" }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "requestId": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+    },
+    "workspaceId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240,
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\).+$"
+    },
+    "inputIdentity": {
+      "type": "object",
+      "required": ["role", "path", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "role": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "path": { "$ref": "#/$defs/relativePath" },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "outputIdentity": {
+      "type": "object",
+      "required": ["path", "bytes", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "$ref": "#/$defs/relativePath" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "required": ["code", "severity", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{1,63}$" },
+        "severity": {
+          "oneOf": [
+            { "const": "INFO" },
+            { "const": "WARNING" },
+            { "const": "ERROR" }
+          ]
+        },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "source_path": { "$ref": "#/$defs/relativePath" },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}
