@@ -421,14 +421,17 @@ function New-SharnouAssetCommand {
     if (-not $full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw "Asset path escapes the project root: $AssetPath" }
     Assert-SharnouNoReparsePath -Root $Root -TargetPath $full
     if (-not [string]::IsNullOrEmpty($ExpectedSha256) -and $ExpectedSha256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Expected asset SHA-256 must contain exactly 64 hexadecimal characters.' }
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw "Referenced asset is missing: $AssetPath" }
+    $file = Get-Item -LiteralPath $full -Force
+    if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Referenced asset is a reparse point: $AssetPath" }
+
     $item = [ordered]@{ op=$Operation; asset=$AssetPath; line=$Line }
     if (-not [string]::IsNullOrEmpty($ExpectedSha256)) { $item.expected_asset_sha256 = $ExpectedSha256.ToLowerInvariant() }
     if ($VerifyAssets -or -not [string]::IsNullOrEmpty($ExpectedSha256)) {
-        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw "Referenced asset is missing: $AssetPath" }
-        $file = Get-Item -LiteralPath $full -Force
-        if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Referenced asset is a reparse point: $AssetPath" }
         $actual = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant()
-        if (-not [string]::IsNullOrEmpty($ExpectedSha256) -and $actual -cne $ExpectedSha256.ToLowerInvariant()) { throw ("Referenced asset SHA-256 mismatch for '{0}': expected {1}, observed {2}." -f $AssetPath,$ExpectedSha256.ToLowerInvariant(),$actual) }
+        if (-not [string]::IsNullOrEmpty($ExpectedSha256) -and $actual -cne $ExpectedSha256.ToLowerInvariant()) {
+            throw ("Referenced asset SHA-256 mismatch for '{0}': expected {1}, observed {2}." -f $AssetPath,$ExpectedSha256.ToLowerInvariant(),$actual)
+        }
         $item.asset_sha256 = $actual
         $item.asset_bytes = [long]$file.Length
     }
