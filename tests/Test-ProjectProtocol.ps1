@@ -63,7 +63,7 @@ function New-TestRoot([string]$Base,[string]$SppText) {
 $fixtureRoot = Join-Path $PSScriptRoot 'fixtures'
 $mainPath = Join-Path $fixtureRoot 'honour-war-main-project-v2.json'
 $pr17Path = Join-Path $fixtureRoot 'honour-war-pr17-project-v2.json'
-$v1Path = Join-Path $fixtureRoot 'project-v1-schema-label-profile.json'
+$v1Path = Join-Path $fixtureRoot 'honour-war-v1-project-manifest.json'
 $schemaProjectPath = Join-Path $PSScriptRoot '..\contracts\sharnou-project-2.schema.json'
 $schemaBytecodePath = Join-Path $PSScriptRoot '..\contracts\sharnou-bytecode-1.schema.json'
 
@@ -137,20 +137,26 @@ Run-Negative 'external download policy cannot be enabled' {
     try { $doc=Read-SharnouJsonFile $bad; $null=Test-SharnouProjectDocument $doc } finally { Remove-Item $bad -Force -ErrorAction SilentlyContinue }
 }
 
-# This fixture proves only the deliberately narrow schema-label-only legacy profile.
-Run-Positive 'v1 schema-label profile migrates without overwriting source' {
+# Migrate one exact historical profile; the schema suite independently migrates the other.
+Run-Positive 'recovered historical v1 project manifest migrates deterministically and preserves source bytes' {
     $temp = Join-Path $env:TEMP ('spp-migrate-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $temp -Force | Out-Null
     try {
-        $input = Join-Path $temp 'legacy.json'
-        $output = Join-Path $temp 'migrated.json'
+        $input = Join-Path $temp 'legacy-v1.json'
+        $outputA = Join-Path $temp 'migrated-a.json'
+        $outputB = Join-Path $temp 'migrated-b.json'
         Copy-Item -LiteralPath $v1Path -Destination $input
-        $before = (Get-FileHash -LiteralPath $input -Algorithm SHA256).Hash
-        $receipt = ConvertFrom-SharnouProjectV1ToV2 -InputPath $input -OutputPath $output
-        $after = (Get-FileHash -LiteralPath $input -Algorithm SHA256).Hash
-        if ($before -cne $after) { throw 'Migration modified the v1 source.' }
-        if ($receipt.mapped_fields.Count -ne 1 -or $receipt.mapped_fields[0] -cne 'schema') { throw 'Migration receipt field map mismatch.' }
-        $migrated = Read-SharnouJsonFile $output
+        $before = (Get-FileHash -LiteralPath $input -Algorithm SHA256).Hash.ToLowerInvariant()
+        $receiptA = ConvertFrom-SharnouProjectV1ToV2 -InputPath $input -OutputPath $outputA
+        $receiptB = ConvertFrom-SharnouProjectV1ToV2 -InputPath $input -OutputPath $outputB
+        $after = (Get-FileHash -LiteralPath $input -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($before -cne $after) { throw 'Migration modified the original v1 source bytes.' }
+        if ($receiptA.profile -cne 'honour-war-v1-project-manifest/1') { throw 'Wrong historical migration profile selected.' }
+        if ($receiptA.mapped_fields.Count -lt 5 -or $receiptA.defaults.Count -lt 5) { throw 'Migration receipt does not enumerate its mappings and defaults.' }
+        if ($receiptA.output_sha256 -cne $receiptB.output_sha256) { throw 'Repeated migration produced non-deterministic output hashes.' }
+        if ($receiptA.output_sha256 -cne (Get-FileHash -LiteralPath $outputA -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'Migration receipt output SHA-256 mismatch.' }
+        if ([IO.File]::ReadAllText($outputA) -cne [IO.File]::ReadAllText($outputB)) { throw 'Repeated migration output bytes differ.' }
+        $migrated = Read-SharnouJsonFile $outputA
         if ($migrated.schema -cne 'sharnou-project/2') { throw 'Migration output schema mismatch.' }
         $null = Test-SharnouProjectDocument $migrated
     } finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
@@ -354,7 +360,7 @@ $report = [ordered]@{
         source_ref=$env:GITHUB_REF
     }
     inputs=@(
-        foreach ($relative in @('src/ProjectProtocol.ps1','contracts/sharnou-project-2.schema.json','contracts/sharnou-bytecode-1.schema.json','tests/Test-ProjectProtocol.ps1','src/Compile-Spp.ps1','src/SharnouIDE.ps1','tests/fixtures/honour-war-main-project-v2.json','tests/fixtures/honour-war-pr17-project-v2.json','tests/fixtures/project-v1-schema-label-profile.json')) {
+        foreach ($relative in @('src/ProjectProtocol.ps1','contracts/sharnou-project-2.schema.json','contracts/sharnou-bytecode-1.schema.json','tests/Test-ProjectProtocol.ps1','src/Compile-Spp.ps1','src/SharnouIDE.ps1','tests/fixtures/honour-war-main-project-v2.json','tests/fixtures/honour-war-pr17-project-v2.json','tests/fixtures/honour-war-v1-project-manifest.json')) {
             $path = Join-Path $PSScriptRoot ('..\' + $relative.Replace('/',[IO.Path]::DirectorySeparatorChar))
             $item = Get-Item -LiteralPath $path
             [ordered]@{ path=$relative; bytes=[long]$item.Length; sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
