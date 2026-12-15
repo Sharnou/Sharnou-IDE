@@ -3,165 +3,449 @@
   "$id": "https://github.com/Sharnou/Sharnou-IDE/blob/main/contracts/sharnou-project-2.schema.json",
   "title": "Sharnou Project Protocol v2",
   "type": "object",
-  "required": ["schema", "canonical_identity", "project", "ide", "engine", "asset_format_policy", "build_policy"],
+  "required": [
+    "schema",
+    "canonical_identity",
+    "project",
+    "ide",
+    "engine",
+    "asset_format_policy",
+    "build_policy"
+  ],
   "additionalProperties": false,
   "properties": {
-    "schema": { "const": "sharnou-project/2" },
+    "schema": {
+      "const": "sharnou-project/2"
+    },
     "canonical_identity": {
       "type": "object",
-      "required": ["project_id", "project_name", "repository", "canonical"],
+      "required": [
+        "project_id",
+        "project_name",
+        "repository",
+        "canonical"
+      ],
       "additionalProperties": false,
       "properties": {
-        "project_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
-        "project_name": { "type": "string", "minLength": 1, "maxLength": 512 },
-        "repository": { "type": "string", "pattern": "^https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
-        "canonical": { "const": true }
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        },
+        "project_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "repository": {
+          "type": "string",
+          "pattern": "^https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        },
+        "canonical": {
+          "const": true
+        }
       }
     },
     "project": {
       "type": "object",
-      "required": ["id", "name"],
+      "required": [
+        "id",
+        "name"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
-        "name": { "type": "string", "minLength": 1, "maxLength": 512 },
-        "genre": { "type": "string", "maxLength": 512 }
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "genre": {
+          "type": "string",
+          "maxLength": 512
+        }
       }
     },
     "ide": {
       "type": "object",
-      "required": ["id", "repository"],
+      "required": [
+        "id",
+        "repository"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": { "const": "Sharnou-IDE" },
-        "repository": { "const": "https://github.com/Sharnou/Sharnou-IDE" },
-        "mode": { "type": "string", "maxLength": 128 }
+        "id": {
+          "const": "Sharnou-IDE"
+        },
+        "repository": {
+          "const": "https://github.com/Sharnou/Sharnou-IDE"
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 128
+        }
       }
     },
     "engine": {
       "type": "object",
-      "required": ["id", "repository"],
+      "required": [
+        "id",
+        "repository"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": { "const": "SharnouEngine" },
-        "name": { "type": "string", "maxLength": 256 },
-        "repository": { "const": "https://github.com/Sharnou/Sharnou-Engine" },
-        "mode": { "type": "string", "maxLength": 128 },
+        "id": {
+          "const": "SharnouEngine"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "repository": {
+          "const": "https://github.com/Sharnou/Sharnou-Engine"
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 128
+        },
         "runtime_candidates": {
           "type": "array",
           "maxItems": 16,
           "uniqueItems": true,
-          "items": { "$ref": "#/$defs/relativePath" }
+          "items": {
+            "$ref": "#/$defs/relativePath"
+          }
+        },
+        "source_root": {
+          "$ref": "#/$defs/relativePath"
+        },
+        "required_runtime_args": {
+          "$ref": "#/$defs/stringArray"
         }
       }
     },
     "asset_format_policy": {
       "type": "object",
-      "required": ["preserve_original_sources", "source_asset_intake", "unknown_input", "glTF_ktx2_extension"],
+      "required": [
+        "preserve_original_sources",
+        "source_asset_intake",
+        "unknown_input",
+        "glTF_ktx2_extension"
+      ],
       "additionalProperties": false,
       "properties": {
-        "accepted_input_formats": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "automatic_conversion": { "type": "boolean" },
-        "preserve_original_sources": { "const": true },
-        "runtime_3d_scene_formats": { "$ref": "#/$defs/formatArray" },
-        "runtime_3d_texture_formats": { "$ref": "#/$defs/formatArray" },
-        "runtime_2d_formats": { "$ref": "#/$defs/formatArray" },
-        "runtime_raster_format": { "type": "string", "maxLength": 32 },
-        "source_model_intake": { "$ref": "#/$defs/formatArray" },
-        "source_asset_intake": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "unknown_input": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "glTF_ktx2_extension": { "const": "KHR_texture_basisu" },
-        "source_geometry_formats": { "$ref": "#/$defs/formatArray" },
-        "source_texture_formats": { "$ref": "#/$defs/formatArray" },
-        "source_geometry_role": { "type": "string", "maxLength": 128 },
-        "source_texture_role": { "type": "string", "maxLength": 128 },
-        "cooked_runtime_geometry": { "const": "VERSIONED_SHARNOU_NATIVE_GEOMETRY_PACKAGE" },
-        "cooked_runtime_texture": { "const": "VERSIONED_ENGINE_NATIVE_OR_GPU_NATIVE_COOKED_TEXTURE" },
-        "texture_pipeline_stages": { "$ref": "#/$defs/stringArray" },
-        "avif_scope": { "$ref": "#/$defs/stringArray" },
-        "conditional_source_model_intake": { "$ref": "#/$defs/formatArray" },
-        "source_model_adapter_requirement": { "type": "string", "maxLength": 256 },
-        "qualified_fbx_obj_importer_currently_established": { "type": "boolean" },
-        "silent_conversion": { "type": "boolean" }
+        "accepted_input_formats": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "automatic_conversion": {
+          "type": "boolean"
+        },
+        "preserve_original_sources": {
+          "const": true
+        },
+        "runtime_3d_scene_formats": {
+          "$ref": "#/$defs/formatArray"
+        },
+        "runtime_3d_texture_formats": {
+          "$ref": "#/$defs/formatArray"
+        },
+        "runtime_2d_formats": {
+          "$ref": "#/$defs/formatArray"
+        },
+        "runtime_raster_format": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "source_model_intake": {
+          "$ref": "#/$defs/formatArray"
+        },
+        "source_asset_intake": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "unknown_input": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "glTF_ktx2_extension": {
+          "const": "KHR_texture_basisu"
+        },
+        "source_geometry_formats": {
+          "$ref": "#/$defs/formatArray"
+        },
+        "source_texture_formats": {
+          "$ref": "#/$defs/formatArray"
+        },
+        "source_geometry_role": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "source_texture_role": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "cooked_runtime_geometry": {
+          "const": "VERSIONED_SHARNOU_NATIVE_GEOMETRY_PACKAGE"
+        },
+        "cooked_runtime_texture": {
+          "const": "VERSIONED_ENGINE_NATIVE_OR_GPU_NATIVE_COOKED_TEXTURE"
+        },
+        "texture_pipeline_stages": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "avif_scope": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "conditional_source_model_intake": {
+          "$ref": "#/$defs/formatArray"
+        },
+        "source_model_adapter_requirement": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "qualified_fbx_obj_importer_currently_established": {
+          "type": "boolean"
+        },
+        "silent_conversion": {
+          "type": "boolean"
+        }
       },
       "allOf": [
         {
-          "if": { "required": ["accepted_input_formats"] },
+          "if": {
+            "required": [
+              "accepted_input_formats"
+            ]
+          },
           "then": {
-            "required": ["automatic_conversion", "runtime_3d_scene_formats", "runtime_3d_texture_formats", "runtime_2d_formats"]
+            "required": [
+              "automatic_conversion",
+              "runtime_3d_scene_formats",
+              "runtime_3d_texture_formats",
+              "runtime_2d_formats"
+            ]
           }
         },
         {
-          "if": { "required": ["source_geometry_formats"] },
+          "if": {
+            "required": [
+              "source_geometry_formats"
+            ]
+          },
           "then": {
-            "required": ["source_texture_formats", "source_geometry_role", "source_texture_role", "cooked_runtime_geometry", "cooked_runtime_texture", "texture_pipeline_stages", "runtime_2d_formats", "avif_scope", "conditional_source_model_intake", "source_model_adapter_requirement", "qualified_fbx_obj_importer_currently_established", "silent_conversion"]
+            "required": [
+              "source_texture_formats",
+              "source_geometry_role",
+              "source_texture_role",
+              "cooked_runtime_geometry",
+              "cooked_runtime_texture",
+              "texture_pipeline_stages",
+              "runtime_2d_formats",
+              "avif_scope",
+              "conditional_source_model_intake",
+              "source_model_adapter_requirement",
+              "qualified_fbx_obj_importer_currently_established",
+              "silent_conversion"
+            ]
           }
         }
       ]
     },
     "build_policy": {
       "type": "object",
-      "required": ["network_downloads", "external_tool_bootstrap", "forbidden"],
+      "required": [
+        "network_downloads",
+        "external_tool_bootstrap",
+        "forbidden"
+      ],
       "additionalProperties": false,
       "properties": {
-        "network_downloads": { "const": false },
-        "external_tool_bootstrap": { "const": false },
-        "external_ide_authoring": { "const": false },
-        "forbidden": { "$ref": "#/$defs/stringArray" }
+        "network_downloads": {
+          "const": false
+        },
+        "external_tool_bootstrap": {
+          "const": false
+        },
+        "external_ide_authoring": {
+          "const": false
+        },
+        "forbidden": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "legacy_mode": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "compiler_installation": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "runtime_policy": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "native_cpp_rebuild_note": {
+          "type": "string",
+          "maxLength": 512
+        }
       }
     },
-    "movement": { "type": "string", "maxLength": 256 },
+    "movement": {
+      "type": "string",
+      "maxLength": 256
+    },
     "automation": {
       "type": "object",
-      "required": ["automatic_jobs", "automatic_legacy_ide_metadata_conversion", "automatic_engine_handoff", "daily_background_updates"],
+      "required": [
+        "automatic_jobs",
+        "automatic_legacy_ide_metadata_conversion",
+        "automatic_engine_handoff",
+        "daily_background_updates"
+      ],
       "additionalProperties": false,
       "properties": {
-        "automatic_jobs": { "type": "boolean" },
-        "automatic_legacy_ide_metadata_conversion": { "type": "boolean" },
-        "automatic_engine_handoff": { "type": "boolean" },
-        "daily_background_updates": { "type": "boolean" }
+        "automatic_jobs": {
+          "type": "boolean"
+        },
+        "automatic_legacy_ide_metadata_conversion": {
+          "type": "boolean"
+        },
+        "automatic_engine_handoff": {
+          "type": "boolean"
+        },
+        "daily_background_updates": {
+          "type": "boolean"
+        }
       }
     },
     "generation": {
       "type": "object",
-      "required": ["mode", "source", "domains", "output"],
+      "required": [
+        "mode",
+        "source",
+        "domains",
+        "output"
+      ],
       "additionalProperties": false,
       "properties": {
-        "mode": { "type": "string", "maxLength": 64 },
-        "source": { "$ref": "#/$defs/relativePath" },
-        "domains": { "$ref": "#/$defs/stringArray" },
-        "output": { "$ref": "#/$defs/relativePath" }
+        "mode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "source": {
+          "$ref": "#/$defs/relativePath"
+        },
+        "domains": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "output": {
+          "$ref": "#/$defs/relativePath"
+        }
       }
     },
     "launch_contract": {
       "type": "object",
-      "required": ["development_entrypoint", "direct_engine_launch_required", "local_folder_workspace_required", "ide_required_for_engine_launch", "player_entrypoint", "player_entrypoint_requires_engine_or_ide", "qualification_status", "implementation_gates"],
+      "required": [
+        "development_entrypoint",
+        "direct_engine_launch_required",
+        "local_folder_workspace_required",
+        "ide_required_for_engine_launch",
+        "player_entrypoint",
+        "player_entrypoint_requires_engine_or_ide",
+        "qualification_status",
+        "implementation_gates"
+      ],
       "additionalProperties": false,
       "properties": {
-        "development_entrypoint": { "const": "SharnouEngine.exe" },
-        "direct_engine_launch_required": { "type": "boolean" },
-        "local_folder_workspace_required": { "type": "boolean" },
-        "ide_required_for_engine_launch": { "const": false },
-        "player_entrypoint": { "type": "string", "maxLength": 128 },
-        "player_entrypoint_requires_engine_or_ide": { "const": false },
-        "qualification_status": { "type": "string", "maxLength": 128 },
-        "implementation_gates": { "$ref": "#/$defs/stringArray" }
+        "development_entrypoint": {
+          "const": "SharnouEngine.exe"
+        },
+        "direct_engine_launch_required": {
+          "type": "boolean"
+        },
+        "local_folder_workspace_required": {
+          "type": "boolean"
+        },
+        "ide_required_for_engine_launch": {
+          "const": false
+        },
+        "player_entrypoint": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "player_entrypoint_requires_engine_or_ide": {
+          "const": false
+        },
+        "qualification_status": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "implementation_gates": {
+          "$ref": "#/$defs/stringArray"
+        }
       }
     },
     "project_schema_compatibility": {
       "type": "object",
-      "required": ["canonical_new_project_schema", "legacy_import_schema", "legacy_migration", "preserve_original", "reject_unknown_major_versions", "silent_coercion", "bytecode_schema", "bytecode_is_separate_contract", "migration_implementation_status"],
+      "required": [
+        "canonical_new_project_schema",
+        "legacy_import_schema",
+        "legacy_migration",
+        "preserve_original",
+        "reject_unknown_major_versions",
+        "silent_coercion",
+        "bytecode_schema",
+        "bytecode_is_separate_contract",
+        "migration_implementation_status"
+      ],
       "additionalProperties": false,
       "properties": {
-        "canonical_new_project_schema": { "const": "sharnou-project/2" },
-        "legacy_import_schema": { "const": "sharnou-project/1" },
-        "legacy_migration": { "const": "EXPLICIT_DETERMINISTIC_NON_DESTRUCTIVE_V1_TO_V2" },
-        "preserve_original": { "const": true },
-        "reject_unknown_major_versions": { "const": true },
-        "silent_coercion": { "const": false },
-        "bytecode_schema": { "const": "sharnou-bytecode/1" },
-        "bytecode_is_separate_contract": { "const": true },
-        "migration_implementation_status": { "type": "string", "maxLength": 64 }
+        "canonical_new_project_schema": {
+          "const": "sharnou-project/2"
+        },
+        "legacy_import_schema": {
+          "const": "sharnou-project/1"
+        },
+        "legacy_migration": {
+          "const": "EXPLICIT_DETERMINISTIC_NON_DESTRUCTIVE_V1_TO_V2"
+        },
+        "preserve_original": {
+          "const": true
+        },
+        "reject_unknown_major_versions": {
+          "const": true
+        },
+        "silent_coercion": {
+          "const": false
+        },
+        "bytecode_schema": {
+          "const": "sharnou-bytecode/1"
+        },
+        "bytecode_is_separate_contract": {
+          "const": true
+        },
+        "migration_implementation_status": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+    "authoring": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command_examples": {
+          "$ref": "#/$defs/stringArray"
+        },
+        "content_pipeline": {
+          "$ref": "#/$defs/stringArray"
+        }
       }
     }
   },
@@ -176,13 +460,20 @@
       "type": "array",
       "maxItems": 256,
       "uniqueItems": true,
-      "items": { "type": "string", "minLength": 1, "maxLength": 512 }
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 512
+      }
     },
     "formatArray": {
       "type": "array",
       "maxItems": 128,
       "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^\\.[A-Za-z0-9]{1,16}$" }
+      "items": {
+        "type": "string",
+        "pattern": "^\\.[A-Za-z0-9]{1,16}$"
+      }
     }
   }
 }
