@@ -153,6 +153,34 @@ Run-Negative 'migration refuses unknown v1 structure instead of coercing' {
     finally { Remove-Item $temp -Force -ErrorAction SilentlyContinue; Remove-Item ($temp + '.v2.json') -Force -ErrorAction SilentlyContinue }
 }
 
+Run-Positive 'CLI validate is read-only and writes no build/migration outputs' {
+    $temp = Join-Path $env:TEMP ('spp-readonly-' + [Guid]::NewGuid().ToString('N'))
+    $meta = Join-Path $temp 'Tools\SharnouIDE'
+    New-Item -ItemType Directory -Path $meta -Force | Out-Null
+    $projectFile = Join-Path $meta 'honour-war.spp.json'
+    $integrationFile = Join-Path $meta 'sharnou-ide-engine.integration.json'
+    Copy-Item -LiteralPath $mainPath -Destination $projectFile
+    Write-Utf8NoBom $integrationFile '{"schema":"sharnou-ide-engine-integration/3","project_id":"honour-war","ide":{"id":"Sharnou-IDE"},"engine":{"id":"SharnouEngine"}}'
+    $projectHash = (Get-FileHash -LiteralPath $projectFile -Algorithm SHA256).Hash
+    $integrationHash = (Get-FileHash -LiteralPath $integrationFile -Algorithm SHA256).Hash
+    $stdout = Join-Path $env:TEMP ('spp-readonly-' + [Guid]::NewGuid().ToString('N') + '.out')
+    $stderr = $stdout + '.err'
+    $scriptPath = Join-Path $PSScriptRoot '..\src\SharnouIDE.ps1'
+    $powershell = Join-Path $PSHOME 'powershell.exe'
+    try {
+        $proc = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$scriptPath,'-ProjectRoot',$temp,'-Command','validate') -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        if ($proc.ExitCode -ne 0) { throw ('validate returned {0}: {1}' -f $proc.ExitCode,[IO.File]::ReadAllText($stderr)) }
+        if ((Get-FileHash -LiteralPath $projectFile -Algorithm SHA256).Hash -cne $projectHash) { throw 'validate modified project manifest bytes.' }
+        if ((Get-FileHash -LiteralPath $integrationFile -Algorithm SHA256).Hash -cne $integrationHash) { throw 'validate modified integration contract bytes.' }
+        if (Test-Path -LiteralPath (Join-Path $temp 'Build')) { throw 'validate created Build outputs.' }
+        if (Test-Path -LiteralPath (Join-Path $temp '.sharnou')) { throw 'validate created migration output.' }
+    } finally {
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $stdout -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $stderr -Force -ErrorAction SilentlyContinue
+    }
+}
+
 $spp = @'
  // exact fixture source; comments are permitted outside strings
 project_bind honour-war
@@ -249,7 +277,7 @@ $report = [ordered]@{
         source_ref=$env:GITHUB_REF
     }
     inputs=@(
-        foreach ($relative in @('src/ProjectProtocol.ps1','contracts/sharnou-project-2.schema.json','contracts/sharnou-bytecode-1.schema.json','tests/Test-ProjectProtocol.ps1','tests/fixtures/honour-war-main-project-v2.json','tests/fixtures/honour-war-pr17-project-v2.json','tests/fixtures/project-v1-schema-label-profile.json')) {
+        foreach ($relative in @('src/ProjectProtocol.ps1','contracts/sharnou-project-2.schema.json','contracts/sharnou-bytecode-1.schema.json','tests/Test-ProjectProtocol.ps1','src/Compile-Spp.ps1','src/SharnouIDE.ps1','tests/fixtures/honour-war-main-project-v2.json','tests/fixtures/honour-war-pr17-project-v2.json','tests/fixtures/project-v1-schema-label-profile.json')) {
             $path = Join-Path $PSScriptRoot ('..\' + $relative.Replace('/',[IO.Path]::DirectorySeparatorChar))
             $item = Get-Item -LiteralPath $path
             [ordered]@{ path=$relative; bytes=[long]$item.Length; sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
