@@ -291,7 +291,7 @@ try {
     $sourceJunction = Join-Path $rootA 'linked-source'
     New-Item -ItemType Directory -Path $outsideSourceRoot -Force | Out-Null
     $externalSource = Join-Path $outsideSourceRoot 'outside.spp'
-    Write-Utf8NoBom $externalSource ("project_bind honour-war" + [char]10)
+    Write-Utf8NoBom $externalSource ("spp_version 1" + [char]10 + "project_bind honour-war" + [char]10)
     New-Item -ItemType Junction -Path $sourceJunction -Target $outsideSourceRoot -ErrorAction Stop | Out-Null
     try {
         Run-NegativeExpected 'SPP source under a reparse-point directory rejected' 'Reparse point in project path' {
@@ -319,7 +319,7 @@ try {
     }
     Run-Negative 'SPP source outside project root rejected' {
         $outside = Join-Path $env:TEMP ('outside-' + [Guid]::NewGuid().ToString('N') + '.spp')
-        Write-Utf8NoBom $outside ("project_bind honour-war" + [char]10)
+        Write-Utf8NoBom $outside ("spp_version 1" + [char]10 + "project_bind honour-war" + [char]10)
         try { ConvertFrom-SharnouSpp -Source $outside -ProjectRoot $rootA -ProjectId honour-war }
         finally { Remove-Item $outside -Force -ErrorAction SilentlyContinue }
     }
