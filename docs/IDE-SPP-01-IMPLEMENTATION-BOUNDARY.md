@@ -83,3 +83,22 @@ The artifact was downloaded. Its recomputed ZIP SHA-256 matched the GitHub artif
 5. The implementation is PowerShell repository-side tooling and regression logic. It is not the native in-process Engine-hosted IDE/Compiler implementation. No Engine executable integration was performed.
 
 Therefore the 43/43 test result qualifies only the tested repository-side candidate at the exact source HEAD and the bounded cases listed above. It does **not** make IDE-SPP-01 fully ACCEPTED, does not qualify SharnouEngine.exe, and does not close #83/#88/#89/#76 or IDE-INTEGRATION-01 (#17).
+
+
+## Superseding exact-branch-head rerun — 2026-12-16
+
+The document/evidence trigger was added to the workflow, and the same regression suite was rerun against the then-current branch HEAD.
+
+- **Exact tested HEAD:** \`54ec3e2912ad778985ca700142ba831b55c280b7\`.
+- **Run:** [49674160196](https://github.com/Sharnou/Sharnou-IDE/actions/runs/49674160196) — completed SUCCESS.
+- **Windows host:** Windows Server 2022 build 20348, x64; Windows PowerShell 5.1.20348.5773.
+- **Artifact:** ID \`16943540332\`, 3,983 bytes.
+- **Artifact SHA-256:** \`5274d016c42e271c52667ace5de77c469248454c20797323821d54a989ee250a\`.
+
+The final artifact was downloaded. Its recomputed ZIP SHA-256 matched the reported GitHub artifact digest; ZIP CRC/integrity checks passed. Both JSON reports were opened and inspected:
+
+- Base regression: **37 PASS / 0 FAIL**.
+- Extended regression: **6 PASS / 0 FAIL**.
+- Combined: **43 PASS / 0 FAIL**.
+
+This exact-head rerun supersedes the earlier run/artifact identities above. It does not change the qualification limitations or the **REVISE / PARTIAL — NOT ACCEPTED** disposition.
