@@ -136,3 +136,23 @@ The native product integration remains **DEFERRED to IDE-INTEGRATION-01 (#17)** 
 The Honour War full-game SPP fixture matches a separate Honour-War feature branch. That branch is not merged; the Honour War default branch is not claimed to have been modified.
 
 **No PR was opened or merged, no release was created, and no product executable was emitted by IDE-SPP-01.**
+
+
+## Final exact-head regression after CI trigger-boundary update — 2026-12-16
+
+This is the final superseding repository-source test identity. The workflow was narrowed to source, contracts, tests and its own definition; documentation-only edits no longer trigger a product-code regression run.
+
+- **Exact tested HEAD:** \`ceeb0ce837a38eac4aca3bfeed044fc3bde9dc73\`.
+- **Workflow:** [49677516615](https://github.com/Sharnou/Sharnou-IDE/actions/runs/49677516615) — completed **SUCCESS**.
+- **Host:** Windows Server 2022 build 20348, x64, Windows PowerShell 5.1.20348.5773.
+- **Artifact:** ID \`16944877644\`, 6,727 bytes.
+- **Artifact SHA-256:** \`becae414880b84ad72eb12f2657007d602b32ed0d81481c16f96c4e5a35fc93a\`.
+
+The final archive was downloaded. Its recomputed SHA-256 exactly matched the GitHub artifact digest and ZIP CRC/integrity validation passed. All three JSON reports and the raw Windows log were opened and inspected. Each report records the exact tested HEAD \`ceeb0ce...\`, branch ref, Windows runner image, OS, PowerShell version and x64 process architecture.
+
+- Base: **37 PASS / 0 FAIL**.
+- Extended: **13 PASS / 0 FAIL**.
+- Schema/migration/service-contract: **21 PASS / 0 FAIL**.
+- Total: **71 PASS / 0 FAIL**.
+
+This final run supersedes the earlier tested commit and artifact identifiers in this document. Repository scope and native integration exclusions are unchanged: the Project/SPP repository substrate is tested; native \`SharnouEngine.exe\` integration, in-process service execution and final Engine PE/import/load closure remain separate #17 and Engine-gated work.
