@@ -214,7 +214,7 @@ function Assert-SharnouRelativePath {
 
 function Test-SharnouProjectDocument {
     param([Parameter(Mandatory=$true)]$Document)
-    $topAllowed = @('schema','canonical_identity','project','ide','engine','asset_format_policy','build_policy','movement','automation','generation','launch_contract','project_schema_compatibility')
+    $topAllowed = @('schema','canonical_identity','project','ide','engine','asset_format_policy','build_policy','authoring','movement','automation','generation','launch_contract','project_schema_compatibility')
     Assert-SharnouKeys -Object $Document -Required @('schema','canonical_identity','project','ide','engine','asset_format_policy','build_policy') -Allowed $topAllowed -Context 'Project'
     if ($Document.schema -cne 'sharnou-project/2') { throw 'Unsupported project schema; expected sharnou-project/2.' }
 
@@ -234,7 +234,7 @@ function Test-SharnouProjectDocument {
     if ($Document.ide.id -cne 'Sharnou-IDE' -or $Document.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE') { throw 'IDE identity/repository mismatch.' }
     if ($Document.ide.ContainsKey('mode')) { Assert-SharnouString -Value $Document.ide.mode -Context 'ide.mode' }
 
-    Assert-SharnouKeys -Object $Document.engine -Required @('id','repository') -Allowed @('id','repository','name','mode','runtime_candidates') -Context 'engine'
+    Assert-SharnouKeys -Object $Document.engine -Required @('id','repository') -Allowed @('id','repository','name','mode','runtime_candidates','source_root','required_runtime_args') -Context 'engine'
     if ($Document.engine.id -cne 'SharnouEngine' -or $Document.engine.repository -cne 'https://github.com/Sharnou/Sharnou-Engine') { throw 'Engine identity/repository mismatch.' }
     if ($Document.engine.ContainsKey('name')) { Assert-SharnouString -Value $Document.engine.name -Context 'engine.name' }
     if ($Document.engine.ContainsKey('mode')) { Assert-SharnouString -Value $Document.engine.mode -Context 'engine.mode' }
@@ -242,6 +242,8 @@ function Test-SharnouProjectDocument {
         Assert-SharnouStringArray -Value $Document.engine.runtime_candidates -Context 'engine.runtime_candidates' -MaxItems 16
         foreach ($candidate in $Document.engine.runtime_candidates) { Assert-SharnouRelativePath -Path $candidate -Context 'engine.runtime_candidates' }
     }
+    if ($Document.engine.ContainsKey('source_root')) { Assert-SharnouRelativePath -Path $Document.engine.source_root -Context 'engine.source_root' }
+    if ($Document.engine.ContainsKey('required_runtime_args')) { Assert-SharnouStringArray -Value $Document.engine.required_runtime_args -Context 'engine.required_runtime_args' -MaxItems 64 }
 
     $assetAllowed = @('accepted_input_formats','automatic_conversion','preserve_original_sources','runtime_3d_scene_formats','runtime_3d_texture_formats','runtime_2d_formats','runtime_raster_format','source_model_intake','source_asset_intake','unknown_input','glTF_ktx2_extension','source_geometry_formats','source_texture_formats','source_geometry_role','source_texture_role','cooked_runtime_geometry','cooked_runtime_texture','texture_pipeline_stages','avif_scope','conditional_source_model_intake','source_model_adapter_requirement','qualified_fbx_obj_importer_currently_established','silent_conversion')
     Assert-SharnouKeys -Object $Document.asset_format_policy -Required @('preserve_original_sources','source_asset_intake','unknown_input','glTF_ktx2_extension') -Allowed $assetAllowed -Context 'asset_format_policy'
@@ -277,7 +279,7 @@ function Test-SharnouProjectDocument {
     if ($Document.asset_format_policy.ContainsKey('cooked_runtime_geometry') -and $Document.asset_format_policy.cooked_runtime_geometry -cne 'VERSIONED_SHARNOU_NATIVE_GEOMETRY_PACKAGE') { throw 'Unrecognized cooked runtime geometry contract.' }
     if ($Document.asset_format_policy.ContainsKey('cooked_runtime_texture') -and $Document.asset_format_policy.cooked_runtime_texture -cne 'VERSIONED_ENGINE_NATIVE_OR_GPU_NATIVE_COOKED_TEXTURE') { throw 'Unrecognized cooked runtime texture contract.' }
 
-    $buildAllowed = @('network_downloads','external_tool_bootstrap','external_ide_authoring','forbidden')
+    $buildAllowed = @('network_downloads','external_tool_bootstrap','external_ide_authoring','forbidden','legacy_mode','compiler_installation','runtime_policy','native_cpp_rebuild_note')
     Assert-SharnouKeys -Object $Document.build_policy -Required @('network_downloads','external_tool_bootstrap','forbidden') -Allowed $buildAllowed -Context 'build_policy'
     foreach ($flag in @('network_downloads','external_tool_bootstrap','external_ide_authoring')) {
         if ($Document.build_policy.ContainsKey($flag) -and ($Document.build_policy[$flag] -isnot [bool] -or $Document.build_policy[$flag])) {
@@ -285,7 +287,16 @@ function Test-SharnouProjectDocument {
         }
     }
     Assert-SharnouStringArray -Value $Document.build_policy.forbidden -Context 'build_policy.forbidden' -MaxItems 64
-
+    foreach ($key in @('legacy_mode','compiler_installation','runtime_policy','native_cpp_rebuild_note')) {
+        if ($Document.build_policy.ContainsKey($key)) { Assert-SharnouString -Value $Document.build_policy[$key] -Context ('build_policy.' + $key) -MaxLength 512 }
+    }
+    if ($Document.ContainsKey('authoring')) {
+        Assert-SharnouKeys -Object $Document.authoring -Required @() -Allowed @('command_examples','content_pipeline') -Context 'authoring'
+        foreach ($key in @('command_examples','content_pipeline')) {
+            if ($Document.authoring.ContainsKey($key)) { Assert-SharnouStringArray -Value $Document.authoring[$key] -Context ('authoring.' + $key) -MaxItems 256 }
+        }
+        if ($Document.authoring.Count -eq 0) { throw 'authoring must preserve at least one recognized authoring field.' }
+    }
     if ($Document.ContainsKey('movement')) { Assert-SharnouString -Value $Document.movement -Context 'movement' }
     if ($Document.ContainsKey('automation')) {
         Assert-SharnouKeys -Object $Document.automation -Required @('automatic_jobs','automatic_legacy_ide_metadata_conversion','automatic_engine_handoff','daily_background_updates') -Allowed @('automatic_jobs','automatic_legacy_ide_metadata_conversion','automatic_engine_handoff','daily_background_updates') -Context 'automation'
