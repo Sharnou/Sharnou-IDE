@@ -267,11 +267,15 @@ try {
         $sourceDoc = ConvertFrom-SharnouSpp -Source $sourceA -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
         $firstAsset = @($sourceDoc.commands | Where-Object { $_.op -eq 'texture_avif' })[0]
         $assetFile = Join-Path $rootA 'assets\ui\player.avif'
-        [IO.File]::WriteAllBytes($assetFile,[Text.Encoding]::ASCII.GetBytes('CHANGED_FIXTURE_BYTES_NOT_AN_AVIF_IMAGE'))
-        $secondDoc = ConvertFrom-SharnouSpp -Source $sourceA -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
-        $secondAsset = @($secondDoc.commands | Where-Object { $_.op -eq 'texture_avif' })[0]
-        if ($firstAsset.asset_sha256 -ceq $secondAsset.asset_sha256) { throw 'Asset content change did not change its bytecode SHA-256.' }
-        [void](Test-SharnouBytecodeDocument -Document $secondDoc)
+        try {
+            [IO.File]::WriteAllBytes($assetFile,[Text.Encoding]::ASCII.GetBytes('CHANGED_FIXTURE_BYTES_NOT_AN_AVIF_IMAGE'))
+            $secondDoc = ConvertFrom-SharnouSpp -Source $sourceA -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+            $secondAsset = @($secondDoc.commands | Where-Object { $_.op -eq 'texture_avif' })[0]
+            if ($firstAsset.asset_sha256 -ceq $secondAsset.asset_sha256) { throw 'Asset content change did not change its bytecode SHA-256.' }
+            [void](Test-SharnouBytecodeDocument -Document $secondDoc)
+        } finally {
+            [IO.File]::WriteAllBytes($assetFile,[Text.Encoding]::ASCII.GetBytes('FIXTURE_ONLY_HASH_INPUT_NOT_AN_AVIF_IMAGE'))
+        }
     }
     Run-Positive 'duplicate project binding is rejected' {
         $bad = Join-Path $rootA 'duplicate-bind.spp'
