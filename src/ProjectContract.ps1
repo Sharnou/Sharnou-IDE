@@ -491,9 +491,12 @@ function Test-SharnouProjectV2 {
 
 function Add-SharnouUniqueListValue {
     param(
-        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.List[string]] $List,
+        [Parameter(Mandatory = $true)][object] $List,
         [Parameter(Mandatory = $true)][string] $Value
     )
+    if ($List -isnot [System.Collections.Generic.List[string]]) {
+        throw 'List must be a System.Collections.Generic.List[string].'
+    }
     if (-not $List.Contains($Value)) {
         $List.Add($Value)
     }
