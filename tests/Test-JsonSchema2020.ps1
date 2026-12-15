@@ -100,7 +100,7 @@ CheckReject 'bytecode unknown command property fails formal schema validation' {
     New-Item -ItemType Directory -Path $assetPath -Force | Out-Null
     try {
         $source = Join-Path $projectPath 'main.spp'
-        [IO.File]::WriteAllText($source,("project_bind honour-war" + [char]10 + "actor_spawn player" + [char]10),[Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($source,("spp_version 1" + [char]10 + "project_bind honour-war" + [char]10 + "actor_spawn player" + [char]10),[Text.UTF8Encoding]::new($false))
         $asset = Join-Path $assetPath 'player.avif'
         [IO.File]::WriteAllBytes($asset,[Text.Encoding]::ASCII.GetBytes('SCHEMA_TEST_ASSET_BYTES'))
         $output = Join-Path $root 'Build\output.json'
