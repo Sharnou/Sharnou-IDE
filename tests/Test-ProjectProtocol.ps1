@@ -207,18 +207,24 @@ Run-Negative 'wrong project field type rejected' {
     Write-Utf8NoBom $bad $text
     try { $doc=Read-SharnouJsonFile $bad; $null=Test-SharnouProjectDocument $doc } finally { Remove-Item $bad -Force -ErrorAction SilentlyContinue }
 }
-Run-Negative 'rooted and UNC runtime paths rejected' {
+Run-Positive 'rooted and UNC runtime paths rejected' {
     foreach ($unsafe in @('C:/outside.exe','//server/share/outside.exe')) {
-        Assert-SharnouRelativePath -Path $unsafe -Context 'fixture path'
+        $rejected = $false
+        try { Assert-SharnouRelativePath -Path $unsafe -Context 'fixture path' } catch { $rejected = $true }
+        if (-not $rejected) { throw ('Unsafe rooted/UNC path accepted: {0}' -f $unsafe) }
     }
 }
-Run-Negative 'reserved Windows device paths rejected' {
+Run-Positive 'reserved Windows device paths rejected' {
     foreach ($unsafe in @('assets/CON.avif','assets/NUL','assets/LPT1.dat')) {
-        Assert-SharnouRelativePath -Path $unsafe -Context 'fixture path'
+        $rejected = $false
+        try { Assert-SharnouRelativePath -Path $unsafe -Context 'fixture path' } catch { $rejected = $true }
+        if (-not $rejected) { throw ('Reserved Windows path accepted: {0}' -f $unsafe) }
     }
 }
-Run-Negative 'alternate data stream paths rejected' {
-    Assert-SharnouRelativePath -Path 'assets/player.avif:stream' -Context 'fixture path'
+Run-Positive 'alternate data stream paths rejected' {
+    $rejected = $false
+    try { Assert-SharnouRelativePath -Path 'assets/player.avif:stream' -Context 'fixture path' } catch { $rejected = $true }
+    if (-not $rejected) { throw 'Alternate data stream path was accepted.' }
 }
 
 $spp = @'
