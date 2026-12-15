@@ -68,7 +68,7 @@ function Assert-SharnouSchema2020Definition {
     if ($Schema.ContainsKey('$ref')) { [void](Resolve-SharnouSchemaPointer -Root $Root -Reference ([string]$Schema['$ref'])) }
     if ($Schema.ContainsKey('$defs')) {
         if ($Schema['$defs'] -isnot [System.Collections.IDictionary]) { throw ('$defs at {0} must be an object.' -f $Location) }
-        foreach ($key in $Schema.$defs.Keys) { Assert-SharnouSchema2020Definition -Schema $Schema.$defs[$key] -Root $Root -Depth ($Depth+1) -Location ($Location + '/$defs/' + $key) }
+        foreach ($key in $Schema['$defs'].Keys) { Assert-SharnouSchema2020Definition -Schema $Schema['$defs'][$key] -Root $Root -Depth ($Depth+1) -Location ($Location + '/$defs/' + $key) }
     }
     if ($Schema.ContainsKey('properties')) {
         if ($Schema.properties -isnot [System.Collections.IDictionary]) { throw ('properties at {0} must be an object.' -f $Location) }
