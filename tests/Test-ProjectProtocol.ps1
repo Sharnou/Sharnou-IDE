@@ -241,12 +241,14 @@ texture_avif assets/ui/player.avif
 Run-Positive 'actual Honour War main SPP program compiles to bytecode v1' {
     $realRoot = New-TestRoot -Base $env:TEMP -SppText ([IO.File]::ReadAllText($mainSppPath,[Text.Encoding]::UTF8))
     try {
-        $realSource = Join-Path $realRoot 'Tools\SharnouIDE\project\main.spp'
+        $realSource = Join-Path $realRoot 'Tools\SharnouIDE\project\full-game.spp'
+        Move-Item -LiteralPath (Join-Path $realRoot 'Tools\SharnouIDE\project\main.spp') -Destination $realSource
         $out = Join-Path $realRoot 'Build\honour-war.real.bytecode.json'
         $summary = ConvertTo-SharnouBytecodeFile -Source $realSource -ProjectRoot $realRoot -ProjectId honour-war -Output $out -VerifyAssets
         $bytecode = Read-SharnouJsonFile -Path $out
         [void](Test-SharnouBytecodeDocument -Document $bytecode)
         if ($summary.command_count -ne 22 -or $bytecode.commands.Count -ne 22) { throw 'Honour War main SPP command count is not 22.' }
+        if ($bytecode.source.path -cne 'Tools/SharnouIDE/project/full-game.spp') { throw 'Bytecode did not bind the canonical Honour War SPP source path.' }
     } finally {
         Remove-Item -LiteralPath $realRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
