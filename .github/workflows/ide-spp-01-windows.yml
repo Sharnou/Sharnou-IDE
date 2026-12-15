@@ -35,6 +35,9 @@ jobs:
           & '.\tests\Test-ProjectProtocol.ps1' -EvidenceDirectory '.\artifacts\ide-spp-01' *>&1 |
             Tee-Object -FilePath '.\artifacts\ide-spp-01\windows-powershell.log'
           if (-not $?) { throw 'IDE SPP regression script failed.' }
+          & '.\tests\Test-ProjectProtocol-Extended.ps1' -EvidenceDirectory '.\artifacts\ide-spp-01' *>&1 |
+            Tee-Object -FilePath '.\artifacts\ide-spp-01\windows-powershell.log' -Append
+          if (-not $?) { throw 'IDE SPP extended regression script failed.' }
 
       - name: Upload raw Windows evidence
         if: always()
