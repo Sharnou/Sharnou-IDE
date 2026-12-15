@@ -452,8 +452,10 @@ function ConvertFrom-SharnouSpp {
         $args = [System.Collections.Generic.List[object]]::new()
         while ($cursor -lt $tokens.Count -and $tokens[$cursor].Line -eq $lineNo) { $args.Add($tokens[$cursor]); $cursor++ }
         $values = @($args | ForEach-Object { [string]$_.Value })
+        if (-not $bound -and $commands.Count -eq 0 -and $op -cne 'project_bind') { throw ("Line {0}: first SPP operation must be project_bind." -f $lineNo) }
         switch -CaseSensitive ($op) {
             'project_bind' {
+                if ($bound) { throw ("Line {0}: project_bind may appear only once." -f $lineNo) }
                 if ($values.Count -ne 1 -or $values[0] -cne $ProjectId) { throw ("Line {0}: project_bind must match canonical project id '{1}'." -f $lineNo,$ProjectId) }
                 $bound = $true
                 $commands.Add([ordered]@{ op='project_bind'; project=$values[0]; line=$lineNo })
