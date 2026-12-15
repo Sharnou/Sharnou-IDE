@@ -626,6 +626,8 @@ function ConvertFrom-SharnouProjectV1ToV2 {
         $contentPipeline = @($legacy.authoring.content_pipeline)
         $forbidden = @($legacy.forbidden_project_dependencies)
         $legacyMode = [string]$legacy.build_policy.mode
+        $compilerInstallation = 'UNSPECIFIED_IN_V1'
+        $runtimePolicy = 'UNSPECIFIED_IN_V1'
         $nativeCppNote = [string]$legacy.build_policy.native_cpp_rebuild_note
         $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_root -> engine.source_root','engine.runtime_candidates -> engine.runtime_candidates','engine.required_runtime_args -> engine.required_runtime_args','authoring.movement -> movement','authoring.command_examples -> authoring.command_examples','authoring.content_pipeline -> authoring.content_pipeline','forbidden_project_dependencies -> build_policy.forbidden','build_policy.mode -> build_policy.legacy_mode','build_policy.native_cpp_rebuild_note -> build_policy.native_cpp_rebuild_note')
         $defaults = @('canonical_identity.repository=https://github.com/Sharnou/Honour-War','canonical_identity.canonical=true','engine.name=Sharnou Engine','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.mode=exclusive-runtime','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.external_ide_authoring=false')
