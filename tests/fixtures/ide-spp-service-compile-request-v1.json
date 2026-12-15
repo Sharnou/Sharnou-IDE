@@ -1,0 +1,11 @@
+{
+  "schema": "sharnou-ide-project-spp-message/1",
+  "message_kind": "REQUEST",
+  "request_id": "4b7d6a2f-11ab-4c29-a6b4-d55a88274311",
+  "operation": "COMPILE_SPP",
+  "workspace_id": "workbench-honour-war-01",
+  "project_id": "honour-war",
+  "source_path": "Tools/SharnouIDE/project/full-game.spp",
+  "output_path": "Build/Runtime/honour-war.sppc.json",
+  "verify_assets": true
+}
