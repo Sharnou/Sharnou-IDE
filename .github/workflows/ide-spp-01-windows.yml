@@ -1,0 +1,46 @@
+name: IDE SPP 0.1 — Windows PowerShell 5.1
+on:
+  push:
+    branches:
+      - implementation/ide-spp-01-*
+    paths:
+      - 'src/ProjectProtocol.ps1'
+      - 'contracts/**'
+      - 'tests/**'
+      - '.github/workflows/ide-spp-01-windows.yml'
+  pull_request:
+    paths:
+      - 'src/ProjectProtocol.ps1'
+      - 'contracts/**'
+      - 'tests/**'
+      - '.github/workflows/ide-spp-01-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-powershell-51:
+    name: Strict project/SPP regression
+    runs-on: windows-2022
+    steps:
+      - name: Checkout exact candidate
+        uses: actions/checkout@v4
+
+      - name: Run repository-level SPP contract tests
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path 'artifacts/ide-spp-01' -Force | Out-Null
+          & '.\tests\Test-ProjectProtocol.ps1' -EvidenceDirectory '.\artifacts\ide-spp-01' *>&1 |
+            Tee-Object -FilePath '.\artifacts\ide-spp-01\windows-powershell.log'
+          if (-not $?) { throw 'IDE SPP regression script failed.' }
+
+      - name: Upload raw Windows evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ide-spp-01-windows-evidence
+          path: artifacts/ide-spp-01/
+          if-no-files-found: warn
+          retention-days: 30
