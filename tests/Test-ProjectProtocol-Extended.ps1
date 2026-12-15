@@ -71,6 +71,36 @@ try {
         }
     }
 
+    Check 'declared SPP asset SHA-256 is verified and emitted in bytecode' {
+        $expected = 'cec67411e9935eff5c9fd54fdb7e7639629b3968cc00c365f552a7122d3b89b2'
+        $declaredSource = Join-Path $root 'declared-asset.spp'
+        Write-Utf8 $declaredSource ("project_bind honour-war" + [char]10 + "texture_avif assets/ui/player.avif sha256:" + $expected + [char]10)
+        $doc = ConvertFrom-SharnouSpp -Source $declaredSource -ProjectRoot $root -ProjectId 'honour-war'
+        $record = @($doc.commands | Where-Object { $_.op -eq 'texture_avif' })[0]
+        if ($record.expected_asset_sha256 -cne $expected -or $record.asset_sha256 -cne $expected) { throw 'Expected and observed asset hashes were not bound.' }
+        if ($record.asset_bytes -ne $originalAssetBytes.Length) { throw 'Asset byte length was not recorded.' }
+    }
+
+    CheckReject 'declared SPP asset SHA-256 mismatch is rejected' 'Referenced asset SHA-256 mismatch' {
+        $declaredSource = Join-Path $root 'mismatched-asset.spp'
+        $wrong = '0000000000000000000000000000000000000000000000000000000000000000'
+        Write-Utf8 $declaredSource ("project_bind honour-war" + [char]10 + "texture_avif assets/ui/player.avif sha256:" + $wrong + [char]10)
+        ConvertFrom-SharnouSpp -Source $declaredSource -ProjectRoot $root -ProjectId 'honour-war'
+    }
+
+    CheckReject 'declared SPP asset hash requires the referenced asset to exist' 'Referenced asset is missing' {
+        $declaredSource = Join-Path $root 'missing-declared-asset.spp'
+        $expected = 'cec67411e9935eff5c9fd54fdb7e7639629b3968cc00c365f552a7122d3b89b2'
+        Write-Utf8 $declaredSource ("project_bind honour-war" + [char]10 + "texture_avif assets/ui/missing.avif sha256:" + $expected + [char]10)
+        ConvertFrom-SharnouSpp -Source $declaredSource -ProjectRoot $root -ProjectId 'honour-war'
+    }
+
+    CheckReject 'malformed SPP asset SHA-256 declaration is rejected' 'malformed texture_avif expected SHA-256 declaration' {
+        $declaredSource = Join-Path $root 'malformed-declared-asset.spp'
+        Write-Utf8 $declaredSource ("project_bind honour-war" + [char]10 + "texture_avif assets/ui/player.avif sha256:1234" + [char]10)
+        ConvertFrom-SharnouSpp -Source $declaredSource -ProjectRoot $root -ProjectId 'honour-war'
+    }
+
     CheckReject 'duplicate project_bind rejected' 'project_bind may appear only once' {
         $bad = Join-Path $root 'duplicate-bind.spp'
         Write-Utf8 $bad ("project_bind honour-war" + [char]10 + "project_bind honour-war" + [char]10)
