@@ -129,7 +129,7 @@ function Get-SharnouSchemaInstanceErrors {
         [int]$Depth=0
     )
     $errors = [System.Collections.Generic.List[string]]::new()
-    if ($Depth -gt 64) { $errors.Add("$InstancePath: schema evaluation depth exceeded."); return ,$errors.ToArray() }
+    if ($Depth -gt 64) { $errors.Add("$InstancePath: schema evaluation depth exceeded."); return $errors.ToArray() }
 
     if ($Schema.ContainsKey('$ref')) {
         $target = Resolve-SharnouSchemaPointer -Root $RootSchema -Reference ([string]$Schema['$ref'])
@@ -137,7 +137,7 @@ function Get-SharnouSchemaInstanceErrors {
     }
     if ($Schema.ContainsKey('type') -and -not (Test-SharnouSchemaType -Value $Instance -Type ([string]$Schema.type))) {
         $errors.Add(('{0} must be type {1}.' -f $InstancePath,$Schema.type))
-        return ,$errors.ToArray()
+        return $errors.ToArray()
     }
     if ($Schema.ContainsKey('const')) {
         $expected = Get-SharnouSchemaComparable $Schema['const']
@@ -209,7 +209,7 @@ function Get-SharnouSchemaInstanceErrors {
         }
         if ($validCount -ne 1) { $errors.Add(('{0} must match exactly one oneOf branch; matched {1}.' -f $InstancePath,$validCount)) }
     }
-    return ,$errors.ToArray()
+    return $errors.ToArray()
 }
 
 function Test-SharnouJsonSchema2020 {
@@ -218,5 +218,5 @@ function Test-SharnouJsonSchema2020 {
         throw 'Schema root must declare JSON Schema Draft 2020-12.'
     }
     Assert-SharnouSchema2020Definition -Schema $Schema -Root $Schema
-    return ,(Get-SharnouSchemaInstanceErrors -Instance $Instance -Schema $Schema -RootSchema $Schema)
+    return (Get-SharnouSchemaInstanceErrors -Instance $Instance -Schema $Schema -RootSchema $Schema)
 }
