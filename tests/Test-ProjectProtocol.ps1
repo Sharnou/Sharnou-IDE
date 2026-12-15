@@ -64,6 +64,7 @@ $fixtureRoot = Join-Path $PSScriptRoot 'fixtures'
 $mainPath = Join-Path $fixtureRoot 'honour-war-main-project-v2.json'
 $pr17Path = Join-Path $fixtureRoot 'honour-war-pr17-project-v2.json'
 $v1Path = Join-Path $fixtureRoot 'project-v1-schema-label-profile.json'
+$mainSppPath = Join-Path $fixtureRoot 'honour-war-main.spp'
 $schemaProjectPath = Join-Path $PSScriptRoot '..\contracts\sharnou-project-2.schema.json'
 $schemaBytecodePath = Join-Path $PSScriptRoot '..\contracts\sharnou-bytecode-1.schema.json'
 
@@ -237,6 +238,19 @@ set_pos 0 1 0
 bind_mesh character_mesh
 texture_avif assets/ui/player.avif
 '@
+Run-Positive 'actual Honour War main SPP program compiles to bytecode v1' {
+    $realRoot = New-TestRoot -Base $env:TEMP -SppText ([IO.File]::ReadAllText($mainSppPath,[Text.Encoding]::UTF8))
+    try {
+        $realSource = Join-Path $realRoot 'Tools\SharnouIDE\project\main.spp'
+        $out = Join-Path $realRoot 'Build\honour-war.real.bytecode.json'
+        $summary = ConvertTo-SharnouBytecodeFile -Source $realSource -ProjectRoot $realRoot -ProjectId honour-war -Output $out -VerifyAssets
+        $bytecode = Read-SharnouJsonFile -Path $out
+        [void](Test-SharnouBytecodeDocument -Document $bytecode)
+        if ($summary.command_count -ne 22 -or $bytecode.commands.Count -ne 22) { throw 'Honour War main SPP command count is not 22.' }
+    } finally {
+        Remove-Item -LiteralPath $realRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 $rootA = New-TestRoot -Base $env:TEMP -SppText $spp
 $rootB = New-TestRoot -Base $env:TEMP -SppText $spp
 try {
@@ -246,6 +260,23 @@ try {
         $doc = ConvertFrom-SharnouSpp -Source $sourceA -ProjectRoot $rootA -ProjectId 'honour-war' -VerifyAssets
         if ($doc.schema -cne 'sharnou-bytecode/1' -or $doc.commands.Count -ne 7) { throw 'Unexpected SPP bytecode command count/schema.' }
         if ($doc.source.path -match '^[A-Za-z]:|^/') { throw 'Bytecode contains absolute source path.' }
+    }
+    Run-Positive 'bytecode binds asset content SHA-256 and invalidates on byte changes' {
+        $sourceDoc = ConvertFrom-SharnouSpp -Source $sourceA -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+        $firstAsset = @($sourceDoc.commands | Where-Object { $_.op -eq 'texture_avif' })[0]
+        $assetFile = Join-Path $rootA 'assets\ui\player.avif'
+        [IO.File]::WriteAllBytes($assetFile,[Text.Encoding]::ASCII.GetBytes('CHANGED_FIXTURE_BYTES_NOT_AN_AVIF_IMAGE'))
+        $secondDoc = ConvertFrom-SharnouSpp -Source $sourceA -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+        $secondAsset = @($secondDoc.commands | Where-Object { $_.op -eq 'texture_avif' })[0]
+        if ($firstAsset.asset_sha256 -ceq $secondAsset.asset_sha256) { throw 'Asset content change did not change its bytecode SHA-256.' }
+        [void](Test-SharnouBytecodeDocument -Document $secondDoc)
+    }
+    Run-Positive 'duplicate project binding is rejected' {
+        $bad = Join-Path $rootA 'duplicate-bind.spp'
+        Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "project_bind honour-war" + [char]10)
+        $rejected = $false
+        try { ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war | Out-Null } catch { $rejected = $true }
+        if (-not $rejected) { throw 'Duplicate project_bind was accepted.' }
     }
     Run-Positive 'SPP source emits content-hash-bound bytecode' {
         $a = ConvertTo-SharnouBytecodeFile -Source $sourceA -ProjectRoot $rootA -ProjectId 'honour-war' -Output (Join-Path $rootA 'Build\honour-war.bytecode.json') -VerifyAssets
@@ -353,7 +384,7 @@ $report = [ordered]@{
         source_ref=$env:GITHUB_REF
     }
     inputs=@(
-        foreach ($relative in @('src/ProjectProtocol.ps1','contracts/sharnou-project-2.schema.json','contracts/sharnou-bytecode-1.schema.json','tests/Test-ProjectProtocol.ps1','src/Compile-Spp.ps1','src/SharnouIDE.ps1','tests/fixtures/honour-war-main-project-v2.json','tests/fixtures/honour-war-pr17-project-v2.json','tests/fixtures/project-v1-schema-label-profile.json')) {
+        foreach ($relative in @('src/ProjectProtocol.ps1','contracts/sharnou-project-2.schema.json','contracts/sharnou-bytecode-1.schema.json','tests/Test-ProjectProtocol.ps1','src/Compile-Spp.ps1','src/SharnouIDE.ps1','tests/fixtures/honour-war-main-project-v2.json','tests/fixtures/honour-war-pr17-project-v2.json','tests/fixtures/project-v1-schema-label-profile.json','tests/fixtures/honour-war-main.spp')) {
             $path = Join-Path $PSScriptRoot ('..\' + $relative.Replace('/',[IO.Path]::DirectorySeparatorChar))
             $item = Get-Item -LiteralPath $path
             [ordered]@{ path=$relative; bytes=[long]$item.Length; sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
