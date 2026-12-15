@@ -181,6 +181,34 @@ Run-Positive 'CLI validate is read-only and writes no build/migration outputs' {
     }
 }
 
+Run-Negative 'missing required project property rejected' {
+    $bad = Join-Path $env:TEMP 'spp-missing-required.json'
+    $text = [IO.File]::ReadAllText($mainPath).Replace('"project_name": "Honour War",' + [char]10 + '    ','')
+    # Remove the property line without rewriting unrelated JSON semantics.
+    $text = $text -replace '(?m)^\s*"project_name":\s*"Honour War",\s*\r?\n',''
+    Write-Utf8NoBom $bad $text
+    try { $doc=Read-SharnouJsonFile $bad; $null=Test-SharnouProjectDocument $doc } finally { Remove-Item $bad -Force -ErrorAction SilentlyContinue }
+}
+Run-Negative 'wrong project field type rejected' {
+    $bad = Join-Path $env:TEMP 'spp-wrong-type.json'
+    $text = [IO.File]::ReadAllText($mainPath).Replace('"id": "honour-war"','"id": 17')
+    Write-Utf8NoBom $bad $text
+    try { $doc=Read-SharnouJsonFile $bad; $null=Test-SharnouProjectDocument $doc } finally { Remove-Item $bad -Force -ErrorAction SilentlyContinue }
+}
+Run-Negative 'rooted and UNC runtime paths rejected' {
+    foreach ($unsafe in @('C:/outside.exe','//server/share/outside.exe')) {
+        Assert-SharnouRelativePath -Path $unsafe -Context 'fixture path'
+    }
+}
+Run-Negative 'reserved Windows device paths rejected' {
+    foreach ($unsafe in @('assets/CON.avif','assets/NUL','assets/LPT1.dat')) {
+        Assert-SharnouRelativePath -Path $unsafe -Context 'fixture path'
+    }
+}
+Run-Negative 'alternate data stream paths rejected' {
+    Assert-SharnouRelativePath -Path 'assets/player.avif:stream' -Context 'fixture path'
+}
+
 $spp = @'
  // exact fixture source; comments are permitted outside strings
 project_bind honour-war
@@ -239,6 +267,35 @@ try {
     Run-Negative 'SPP missing referenced asset rejected when verification is enabled' {
         $bad = Join-Path $rootA 'missing-asset.spp'; Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "texture_avif assets/ui/missing.avif" + [char]10)
         ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+    }
+    Run-Negative 'SPP source under a reparse-point directory rejected' {
+        $outside = Join-Path $env:TEMP ('spp-source-target-' + [Guid]::NewGuid().ToString('N'))
+        $link = Join-Path $rootA 'linked-source'
+        New-Item -ItemType Directory -Path $outside -Force | Out-Null
+        $externalSource = Join-Path $outside 'outside.spp'
+        Write-Utf8NoBom $externalSource ("project_bind honour-war" + [char]10)
+        try {
+            New-Item -ItemType Junction -Path $link -Target $outside -ErrorAction Stop | Out-Null
+            ConvertFrom-SharnouSpp -Source (Join-Path $link 'outside.spp') -ProjectRoot $rootA -ProjectId honour-war
+        } finally {
+            if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue }
+            Remove-Item -LiteralPath $outside -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Run-Negative 'SPP asset below a reparse-point directory rejected' {
+        $outside = Join-Path $env:TEMP ('spp-asset-target-' + [Guid]::NewGuid().ToString('N'))
+        $link = Join-Path $rootA 'assets\linked-ui'
+        New-Item -ItemType Directory -Path $outside -Force | Out-Null
+        [IO.File]::WriteAllBytes((Join-Path $outside 'player.avif'),[Text.Encoding]::ASCII.GetBytes('FIXTURE_BYTES_NOT_AVIF'))
+        try {
+            New-Item -ItemType Junction -Path $link -Target $outside -ErrorAction Stop | Out-Null
+            $bad = Join-Path $rootA 'junction-asset.spp'
+            Write-Utf8NoBom $bad ("project_bind honour-war" + [char]10 + "texture_avif assets/linked-ui/player.avif" + [char]10)
+            ConvertFrom-SharnouSpp -Source $bad -ProjectRoot $rootA -ProjectId honour-war -VerifyAssets
+        } finally {
+            if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue }
+            Remove-Item -LiteralPath $outside -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
     Run-Negative 'SPP source outside project root rejected' {
         $outside = Join-Path $env:TEMP ('outside-' + [Guid]::NewGuid().ToString('N') + '.spp')
