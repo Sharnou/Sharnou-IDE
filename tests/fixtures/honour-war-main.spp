@@ -1,4 +1,5 @@
 // Honour War full-game canonical Sharnou-IDE generation program
+spp_version 1
 project_bind honour-war
 generate_content "characters"
 generate_content "class progression"
