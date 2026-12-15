@@ -481,6 +481,7 @@ function ConvertFrom-SharnouSpp {
         $values = @($args | ForEach-Object { [string]$_.Value })
 
         if (-not $versionSeen -and $op -cne 'spp_version') { throw ("Line {0}: first SPP operation must declare spp_version 1." -f $lineNo) }
+        if ($versionSeen -and $op -ceq 'spp_version') { throw ("Line {0}: exactly one initial spp_version 1 declaration is permitted." -f $lineNo) }
         if ($versionSeen -and -not $bound -and $commands.Count -eq 0 -and $op -cne 'project_bind') { throw ("Line {0}: project_bind must be the first operation after spp_version." -f $lineNo) }
 
         switch -CaseSensitive ($op) {
