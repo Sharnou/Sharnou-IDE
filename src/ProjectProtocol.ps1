@@ -371,11 +371,44 @@ function Read-SharnouSppTokens {
     return ,$tokens.ToArray()
 }
 
+function Assert-SharnouNoReparsePath {
+    param(
+        [Parameter(Mandatory=$true)][string]$Root,
+        [Parameter(Mandatory=$true)][string]$TargetPath,
+        [switch]$RequireLeaf
+    )
+    $rootFull = [IO.Path]::GetFullPath($Root).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    $targetFull = [IO.Path]::GetFullPath($TargetPath)
+    $prefix = $rootFull + [IO.Path]::DirectorySeparatorChar
+    if (-not $targetFull.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Resolved path is outside the selected project root.'
+    }
+    if (-not (Test-Path -LiteralPath $rootFull -PathType Container)) { throw 'Selected project root does not exist as a directory.' }
+    $rootItem = Get-Item -LiteralPath $rootFull -Force
+    if (($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Selected project root is a reparse point.' }
+    $relative = $targetFull.Substring($prefix.Length)
+    $segments = $relative -split '[\\/]'
+    $current = $rootFull
+    foreach ($segment in $segments) {
+        if ([string]::IsNullOrEmpty($segment)) { throw 'Resolved path contains an empty segment.' }
+        $current = Join-Path $current $segment
+        if (-not (Test-Path -LiteralPath $current)) { break }
+        $item = Get-Item -LiteralPath $current -Force
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw ('Reparse point in project path is not permitted: {0}' -f $current)
+        }
+    }
+    if ($RequireLeaf -and -not (Test-Path -LiteralPath $targetFull -PathType Leaf)) {
+        throw 'Required project input is missing or is not an ordinary file.'
+    }
+}
+
 function New-SharnouAssetCommand {
     param([string]$Operation,[string]$AssetPath,[string]$Root,[int]$Line,[switch]$VerifyAssets)
     $full = [IO.Path]::GetFullPath((Join-Path $Root ($AssetPath.Replace('/',[IO.Path]::DirectorySeparatorChar))))
     $prefix = $Root.TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     if (-not $full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw "Asset path escapes the project root: $AssetPath" }
+    Assert-SharnouNoReparsePath -Root $Root -TargetPath $full
     $item = [ordered]@{ op=$Operation; asset=$AssetPath; line=$Line }
     if ($VerifyAssets) {
         if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw "Referenced asset is missing: $AssetPath" }
@@ -398,7 +431,7 @@ function ConvertFrom-SharnouSpp {
     $rootFull = [IO.Path]::GetFullPath($ProjectRoot).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
     $prefix = $rootFull + [IO.Path]::DirectorySeparatorChar
     if (-not $sourceFull.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'SPP source must be inside ProjectRoot.' }
-    if (-not (Test-Path -LiteralPath $sourceFull -PathType Leaf)) { throw "SPP source not found: $sourceFull" }
+    Assert-SharnouNoReparsePath -Root $rootFull -TargetPath $sourceFull -RequireLeaf
     $sourceBytes = [IO.File]::ReadAllBytes($sourceFull)
     if ($sourceBytes.Length -gt 1048576) { throw 'SPP source exceeds the 1 MiB limit.' }
     if ($sourceBytes.Length -ge 3 -and $sourceBytes[0] -eq 0xEF -and $sourceBytes[1] -eq 0xBB -and $sourceBytes[2] -eq 0xBF) { throw 'SPP UTF-8 BOM is not accepted.' }
