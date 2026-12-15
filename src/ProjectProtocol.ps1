@@ -415,17 +415,1834 @@ function Assert-SharnouNoReparsePath {
 }
 
 function New-SharnouAssetCommand {
-    param([string]$Operation,[string]$AssetPath,[string]$Root,[int]$Line,[switch]$VerifyAssets)
+    param(
+        [string]$Operation,
+        [string]$AssetPath,
+        [string]$Root,
+        [int]$Line,
+        [string]$ExpectedSha256 = '',
+        [switch]$VerifyAssets
+    )
     $full = [IO.Path]::GetFullPath((Join-Path $Root ($AssetPath.Replace('/',[IO.Path]::DirectorySeparatorChar))))
     $prefix = $Root.TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     if (-not $full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw "Asset path escapes the project root: $AssetPath" }
     Assert-SharnouNoReparsePath -Root $Root -TargetPath $full
+    if (-not [string]::IsNullOrEmpty($ExpectedSha256) -and $ExpectedSha256 -notmatch '^[a-fA-F0-9]{64}
+
+function ConvertFrom-SharnouSpp {
+    param(
+        [Parameter(Mandatory=$true)][string]$Source,
+        [Parameter(Mandatory=$true)][string]$ProjectRoot,
+        [Parameter(Mandatory=$true)][string]$ProjectId,
+        [switch]$VerifyAssets
+    )
+    $sourceFull = [IO.Path]::GetFullPath($Source)
+    $rootFull = [IO.Path]::GetFullPath($ProjectRoot).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    $prefix = $rootFull + [IO.Path]::DirectorySeparatorChar
+    if (-not $sourceFull.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'SPP source must be inside ProjectRoot.' }
+    Assert-SharnouNoReparsePath -Root $rootFull -TargetPath $sourceFull -RequireLeaf
+    $sourceBytes = [IO.File]::ReadAllBytes($sourceFull)
+    if ($sourceBytes.Length -gt 1048576) { throw 'SPP source exceeds the 1 MiB limit.' }
+    if ($sourceBytes.Length -ge 3 -and $sourceBytes[0] -eq 0xEF -and $sourceBytes[1] -eq 0xBB -and $sourceBytes[2] -eq 0xBF) { throw 'SPP UTF-8 BOM is not accepted.' }
+    $utf8 = [Text.UTF8Encoding]::new($false,$true)
+    try { $sourceText = $utf8.GetString($sourceBytes) } catch { throw 'SPP source is not valid UTF-8.' }
+    $relativeSource = $sourceFull.Substring($prefix.Length).Replace('\','/')
+    Assert-SharnouRelativePath -Path $relativeSource -Context 'SPP source path'
+    $sourceHash = (Get-FileHash -LiteralPath $sourceFull -Algorithm SHA256).Hash.ToLowerInvariant()
+    $tokens = Read-SharnouSppTokens -Text $sourceText
+    $commands = [System.Collections.Generic.List[object]]::new()
+    $cursor = 0
+    $bound = $false
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    while ($cursor -lt $tokens.Count) {
+        $op = [string]$tokens[$cursor].Value
+        $lineNo = [int]$tokens[$cursor].Line
+        $cursor++
+        $args = [System.Collections.Generic.List[object]]::new()
+        while ($cursor -lt $tokens.Count -and $tokens[$cursor].Line -eq $lineNo) { $args.Add($tokens[$cursor]); $cursor++ }
+        $values = @($args | ForEach-Object { [string]$_.Value })
+        if (-not $bound -and $commands.Count -eq 0 -and $op -cne 'project_bind') { throw ("Line {0}: first SPP operation must be project_bind." -f $lineNo) }
+        switch -CaseSensitive ($op) {
+            'project_bind' {
+                if ($bound) { throw ("Line {0}: project_bind may appear only once." -f $lineNo) }
+                if ($values.Count -ne 1 -or $values[0] -cne $ProjectId) { throw ("Line {0}: project_bind must match canonical project id '{1}'." -f $lineNo,$ProjectId) }
+                $bound = $true
+                $commands.Add([ordered]@{ op='project_bind'; project=$values[0]; line=$lineNo })
+            }
+            'generate_content' {
+                if ($values.Count -ne 1 -or $values[0] -notmatch '^[A-Za-z0-9][A-Za-z0-9 _/-]{0,95}$' -or $values[0] -match '(^|/)\.\.?(/|$)') { throw ("Line {0}: invalid generate_content domain." -f $lineNo) }
+                $commands.Add([ordered]@{ op='generate_content'; domain=$values[0]; line=$lineNo })
+            }
+            'actor_spawn' {
+                if ($values.Count -ne 1 -or $values[0] -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$') { throw ("Line {0}: actor_spawn requires one valid actor id." -f $lineNo) }
+                $commands.Add([ordered]@{ op='actor_spawn'; actor=$values[0]; line=$lineNo })
+            }
+            'set_pos' {
+                if ($values.Count -ne 3) { throw ("Line {0}: set_pos requires exactly x y z." -f $lineNo) }
+                $coords = [System.Collections.Generic.List[double]]::new()
+                foreach ($value in $values) {
+                    [double]$number = 0
+                    if (-not [double]::TryParse($value,[Globalization.NumberStyles]::Float,$culture,[ref]$number) -or [double]::IsNaN($number) -or [double]::IsInfinity($number) -or [math]::Abs($number) -gt 1000000) {
+                        throw ("Line {0}: invalid or out-of-range coordinate '{1}'." -f $lineNo,$value)
+                    }
+                    $coords.Add($number)
+                }
+                $commands.Add([ordered]@{ op='set_pos'; x=$coords[0]; y=$coords[1]; z=$coords[2]; line=$lineNo })
+            }
+            'bind_mesh' {
+                if ($values.Count -ne 1 -or $values[0] -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$') { throw ("Line {0}: bind_mesh requires one valid mesh id." -f $lineNo) }
+                $commands.Add([ordered]@{ op='bind_mesh'; mesh=$values[0]; line=$lineNo })
+            }
+            'texture_asset' {
+                if ($values.Count -notin @(1,2)) { throw ("Line {0}: texture_asset requires a relative asset path and optional sha256:<64-hex> declaration." -f $lineNo) }
+                Assert-SharnouRelativePath -Path $values[0] -Context 'texture_asset path'
+                $expected = ''
+                if ($values.Count -eq 2) {
+                    if ($values[1] -notmatch '^sha256:([a-fA-F0-9]{64})
+            'texture_avif' {
+                if ($values.Count -notin @(1,2)) { throw ("Line {0}: texture_avif requires a .avif path and optional sha256:<64-hex> declaration." -f $lineNo) }
+                Assert-SharnouRelativePath -Path $values[0] -Context 'texture_avif path'
+                if ([IO.Path]::GetExtension($values[0]) -cne '.avif') { throw ("Line {0}: texture_avif requires a .avif asset." -f $lineNo) }
+                $expected = ''
+                if ($values.Count -eq 2) {
+                    if ($values[1] -notmatch '^sha256:([a-fA-F0-9]{64})
+            default { throw ("Line {0}: unknown SPP operation '{1}'." -f $lineNo,$op) }
+        }
+        if ($commands.Count -gt 10000) { throw 'SPP command count exceeds 10,000.' }
+    }
+    if (-not $bound) { throw 'SPP source must contain project_bind for its canonical project.' }
+    return [ordered]@{
+        schema='sharnou-bytecode/1'
+        project_id=$ProjectId
+        source=[ordered]@{ path=$relativeSource; sha256=$sourceHash }
+        commands=@($commands.ToArray())
+    }
+}
+
+function Write-SharnouAtomicUtf8 {
+    param([string]$Path,[string]$Text)
+    $full = [IO.Path]::GetFullPath($Path)
+    $dir = Split-Path -Parent $full
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $temp = Join-Path $dir ('.' + [IO.Path]::GetFileName($full) + '.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    try {
+        [IO.File]::WriteAllText($temp,$Text,$utf8)
+        if (Test-Path -LiteralPath $full -PathType Leaf) {
+            $backup = $temp + '.backup'
+            [IO.File]::Replace($temp,$full,$backup)
+            if (Test-Path -LiteralPath $backup -PathType Leaf) { [IO.File]::Delete($backup) }
+        } else {
+            [IO.File]::Move($temp,$full)
+        }
+    } finally {
+        if (Test-Path -LiteralPath $temp -PathType Leaf) { [IO.File]::Delete($temp) }
+    }
+}
+
+function ConvertTo-SharnouBytecodeFile {
+    param([string]$Source,[string]$ProjectRoot,[string]$ProjectId,[string]$Output,[switch]$VerifyAssets)
+    $doc = ConvertFrom-SharnouSpp -Source $Source -ProjectRoot $ProjectRoot -ProjectId $ProjectId -VerifyAssets:$VerifyAssets
+    $json = ConvertTo-Json -InputObject $doc -Depth 16 -Compress
+    Write-SharnouAtomicUtf8 -Path $Output -Text $json
+    return [pscustomobject]@{
+        schema=$doc.schema
+        project_id=$doc.project_id
+        command_count=$doc.commands.Count
+        source_path=$doc.source.path
+        source_sha256=$doc.source.sha256
+        output_sha256=(Get-FileHash -LiteralPath $Output -Algorithm SHA256).Hash.ToLowerInvariant()
+        output_bytes=[long](Get-Item -LiteralPath $Output).Length
+    }
+}
+
+function ConvertFrom-SharnouProjectV1ToV2 {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$InputPath,
+        [Parameter(Mandatory=$true)][string]$OutputPath
+    )
+    $inputFull = [IO.Path]::GetFullPath($InputPath)
+    $outputFull = [IO.Path]::GetFullPath($OutputPath)
+    if ($inputFull.Equals($outputFull,[StringComparison]::OrdinalIgnoreCase)) { throw 'Migration output must not overwrite the original source.' }
+    if (-not (Test-Path -LiteralPath $inputFull -PathType Leaf)) { throw 'Legacy v1 input file does not exist.' }
+    $sourceHash = (Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant()
+    $legacy = Read-SharnouJsonFile -Path $inputFull
+    if ($legacy -isnot [System.Collections.IDictionary] -or $legacy.schema -cne 'sharnou-project/1') { throw 'Migration accepts only sharnou-project/1.' }
+
+    # Two exact historical Honour War v1 profiles have been recovered from
+    # Git history. No generic v1 field coercion is permitted.
+    if ($legacy.ContainsKey('forbidden_active_dependencies')) {
+        $profile = 'honour-war-v1-ide-protocol/1'
+        Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Allowed @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Context 'v1 IDE protocol'
+        Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_repository','runtime_relative') -Allowed @('id','source_repository','runtime_relative') -Context 'v1 Engine'
+        Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
+        if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
+        if ($legacy.engine.id -cne 'SharnouEngine' -or $legacy.engine.source_repository -cne 'https://github.com/Sharnou/Honour-War') { throw 'Historical v1 Engine project-repository identity mismatch.' }
+        Assert-SharnouRelativePath -Path $legacy.engine.runtime_relative -Context 'v1 engine.runtime_relative'
+        Assert-SharnouStringArray -Value $legacy.forbidden_active_dependencies -Context 'v1 forbidden_active_dependencies' -MaxItems 64
+        Assert-SharnouStringArray -Value $legacy.content_pipeline -Context 'v1 content_pipeline' -MaxItems 128
+        $projectRepository = [string]$legacy.engine.source_repository
+        $runtimeCandidates = @([string]$legacy.engine.runtime_relative)
+        $runtimeArgs = @()
+        $sourceRoot = $null
+        $movement = $null
+        $commandExamples = @()
+        $contentPipeline = @($legacy.content_pipeline)
+        $forbidden = @($legacy.forbidden_active_dependencies)
+        $legacyMode = 'LEGACY_V1_IDE_PROTOCOL'
+        $nativeCppNote = ''
+        $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_repository -> canonical_identity.repository','engine.runtime_relative -> engine.runtime_candidates[0]','forbidden_active_dependencies -> build_policy.forbidden','content_pipeline -> authoring.content_pipeline')
+        $defaults = @('canonical_identity.canonical=true','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.name=Sharnou Engine','engine.mode=exclusive-runtime','engine.required_runtime_args=[]','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.network_downloads=false','build_policy.external_tool_bootstrap=false','build_policy.external_ide_authoring=false')
+    } elseif ($legacy.ContainsKey('forbidden_project_dependencies')) {
+        $profile = 'honour-war-v1-project-manifest/1'
+        Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Allowed @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Context 'v1 project manifest'
+        Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_root','runtime_candidates','required_runtime_args') -Allowed @('id','source_root','runtime_candidates','required_runtime_args') -Context 'v1 Engine'
+        Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        Assert-SharnouKeys -Object $legacy.authoring -Required @('movement','command_examples','content_pipeline') -Allowed @('movement','command_examples','content_pipeline') -Context 'v1 authoring'
+        Assert-SharnouKeys -Object $legacy.build_policy -Required @('mode','network_downloads','external_tool_bootstrap','native_cpp_rebuild_note') -Allowed @('mode','network_downloads','external_tool_bootstrap','native_cpp_rebuild_note') -Context 'v1 build policy'
+        if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
+        if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
+        if ($legacy.engine.id -cne 'SharnouEngine') { throw 'Historical v1 Engine identity mismatch.' }
+        if ($legacy.build_policy.network_downloads -isnot [bool] -or $legacy.build_policy.network_downloads -or $legacy.build_policy.external_tool_bootstrap -isnot [bool] -or $legacy.build_policy.external_tool_bootstrap) { throw 'Historical v1 policy cannot enable downloads or external tool bootstrap.' }
+        Assert-SharnouRelativePath -Path $legacy.engine.source_root -Context 'v1 engine.source_root'
+        Assert-SharnouStringArray -Value $legacy.engine.runtime_candidates -Context 'v1 engine.runtime_candidates' -MaxItems 16
+        if ($legacy.engine.runtime_candidates.Count -eq 0) { throw 'Historical v1 runtime_candidates must not be empty.' }
+        foreach ($candidate in $legacy.engine.runtime_candidates) { Assert-SharnouRelativePath -Path $candidate -Context 'v1 engine.runtime_candidates' }
+        Assert-SharnouStringArray -Value $legacy.engine.required_runtime_args -Context 'v1 engine.required_runtime_args' -MaxItems 64
+        Assert-SharnouString -Value $legacy.authoring.movement -Context 'v1 authoring.movement'
+        Assert-SharnouStringArray -Value $legacy.authoring.command_examples -Context 'v1 authoring.command_examples' -MaxItems 64
+        Assert-SharnouStringArray -Value $legacy.authoring.content_pipeline -Context 'v1 authoring.content_pipeline' -MaxItems 128
+        Assert-SharnouStringArray -Value $legacy.forbidden_project_dependencies -Context 'v1 forbidden_project_dependencies' -MaxItems 64
+        Assert-SharnouString -Value $legacy.build_policy.mode -Context 'v1 build_policy.mode'
+        Assert-SharnouString -Value $legacy.build_policy.native_cpp_rebuild_note -Context 'v1 build_policy.native_cpp_rebuild_note' -MaxLength 512
+        $projectRepository = 'https://github.com/Sharnou/Honour-War'
+        $runtimeCandidates = @($legacy.engine.runtime_candidates)
+        $runtimeArgs = @($legacy.engine.required_runtime_args)
+        $sourceRoot = [string]$legacy.engine.source_root
+        $movement = [string]$legacy.authoring.movement
+        $commandExamples = @($legacy.authoring.command_examples)
+        $contentPipeline = @($legacy.authoring.content_pipeline)
+        $forbidden = @($legacy.forbidden_project_dependencies)
+        $legacyMode = [string]$legacy.build_policy.mode
+        $nativeCppNote = [string]$legacy.build_policy.native_cpp_rebuild_note
+        $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_root -> engine.source_root','engine.runtime_candidates -> engine.runtime_candidates','engine.required_runtime_args -> engine.required_runtime_args','authoring.movement -> movement','authoring.command_examples -> authoring.command_examples','authoring.content_pipeline -> authoring.content_pipeline','forbidden_project_dependencies -> build_policy.forbidden','build_policy.mode -> build_policy.legacy_mode','build_policy.native_cpp_rebuild_note -> build_policy.native_cpp_rebuild_note')
+        $defaults = @('canonical_identity.repository=https://github.com/Sharnou/Honour-War','canonical_identity.canonical=true','engine.name=Sharnou Engine','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.mode=exclusive-runtime','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.external_ide_authoring=false')
+    } else {
+        throw 'Unrecognized sharnou-project/1 profile. No fields were coerced or discarded.'
+    }
+
+    if ($legacy.project.id -cne 'honour-war' -or $projectRepository -cne 'https://github.com/Sharnou/Honour-War') { throw 'The recovered v1 adapters are limited to canonical Honour War.' }
+    $forbiddenUnique = [System.Collections.Generic.List[string]]::new()
+    $forbiddenSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $forbidden) { if ($forbiddenSet.Add([string]$entry)) { $forbiddenUnique.Add([string]$entry) } }
+
+    $v2 = [ordered]@{
+        schema='sharnou-project/2'
+        canonical_identity=[ordered]@{ project_id=[string]$legacy.project.id; project_name=[string]$legacy.project.name; repository=$projectRepository; canonical=$true }
+        project=[ordered]@{ id=[string]$legacy.project.id; name=[string]$legacy.project.name; genre=[string]$legacy.project.genre }
+        ide=[ordered]@{ id='Sharnou-IDE'; repository='https://github.com/Sharnou/Sharnou-IDE'; mode='authoritative' }
+        engine=[ordered]@{ id='SharnouEngine'; name='Sharnou Engine'; repository='https://github.com/Sharnou/Sharnou-Engine'; mode='exclusive-runtime'; runtime_candidates=@($runtimeCandidates) }
+        asset_format_policy=[ordered]@{
+            preserve_original_sources=$true
+            source_asset_intake='LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY'
+            unknown_input='preserve-for-inspection-only'
+            glTF_ktx2_extension='KHR_texture_basisu'
+            conditional_source_model_intake=@('.fbx','.obj')
+            source_model_adapter_requirement='REGISTERED_SHARNOU_OWNED_IMPORTER_MUST_BE_INDEPENDENTLY_QUALIFIED'
+            qualified_fbx_obj_importer_currently_established=$false
+            silent_conversion=$false
+        }
+        build_policy=[ordered]@{
+            network_downloads=$false
+            external_tool_bootstrap=$false
+            external_ide_authoring=$false
+            forbidden=@($forbiddenUnique.ToArray())
+            legacy_mode=$legacyMode
+            compiler_installation='UNSPECIFIED_IN_V1'
+            runtime_policy='UNSPECIFIED_IN_V1'
+        }
+        project_schema_compatibility=[ordered]@{
+            canonical_new_project_schema='sharnou-project/2'
+            legacy_import_schema='sharnou-project/1'
+            legacy_migration='EXPLICIT_DETERMINISTIC_NON_DESTRUCTIVE_V1_TO_V2'
+            preserve_original=$true
+            reject_unknown_major_versions=$true
+            silent_coercion=$false
+            bytecode_schema='sharnou-bytecode/1'
+            bytecode_is_separate_contract=$true
+            migration_implementation_status='MAPPED_HISTORICAL_V1_PROFILE'
+        }
+    }
+    if ($null -ne $sourceRoot) { $v2.engine['source_root'] = $sourceRoot }
+    if ($runtimeArgs.Count -gt 0) { $v2.engine['required_runtime_args'] = @($runtimeArgs) }
+    if (-not [string]::IsNullOrWhiteSpace($movement)) { $v2['movement'] = $movement }
+    if ($commandExamples.Count -gt 0 -or $profile -eq 'honour-war-v1-ide-protocol/1') {
+        $v2['authoring'] = [ordered]@{ content_pipeline=@($contentPipeline) }
+        if ($commandExamples.Count -gt 0) { $v2.authoring['command_examples']=@($commandExamples) }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($nativeCppNote)) { $v2.build_policy['native_cpp_rebuild_note']=$nativeCppNote }
+
+    [void](Test-SharnouProjectDocument -Document $v2)
+    $json = ConvertTo-Json -InputObject $v2 -Depth 24 -Compress
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
+    $outputHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','').ToLowerInvariant()
+    if ((Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sourceHash) { throw 'Legacy source bytes changed before migration output publication.' }
+    Write-SharnouAtomicUtf8 -Path $outputFull -Text $json
+    if ((Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sourceHash) { throw 'Legacy source bytes changed during migration output publication.' }
+
+    return [ordered]@{
+        schema='sharnou-project-migration-receipt/1'
+        migration='sharnou-project/1-to-sharnou-project/2-honour-war-adapters/2'
+        profile=$profile
+        source_sha256=$sourceHash
+        output_sha256=$outputHash
+        mapped_fields=@($mapped)
+        defaults=@($defaults)
+        diagnostics=@(
+            'Historical authoring pipeline is preserved as metadata and does not qualify or enable an FBX/OBJ importer.',
+            'The recovered v1 profiles contain no authoritative per-asset SHA-256 manifest.'
+        )
+        original_preserved=$true
+    }
+}
+
+) {
+        throw 'Expected asset SHA-256 must contain exactly 64 hexadecimal characters.'
+    }
     $item = [ordered]@{ op=$Operation; asset=$AssetPath; line=$Line }
-    if ($VerifyAssets) {
+    if (-not [string]::IsNullOrEmpty($ExpectedSha256)) { $item.expected_asset_sha256 = $ExpectedSha256.ToLowerInvariant() }
+    if ($VerifyAssets -or -not [string]::IsNullOrEmpty($ExpectedSha256)) {
         if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw "Referenced asset is missing: $AssetPath" }
         $file = Get-Item -LiteralPath $full -Force
         if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Referenced asset is a reparse point: $AssetPath" }
-        $item.asset_sha256 = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant()
+        $actual = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant()
+        if (-not [string]::IsNullOrEmpty($ExpectedSha256) -and $actual -cne $ExpectedSha256.ToLowerInvariant()) {
+            throw ("Referenced asset SHA-256 mismatch for '{0}': expected {1}, observed {2}." -f $AssetPath,$ExpectedSha256.ToLowerInvariant(),$actual)
+        }
+        $item.asset_sha256 = $actual
+        $item.asset_bytes = [long]$file.Length
+    }
+    return $item
+}
+
+function ConvertFrom-SharnouSpp {
+    param(
+        [Parameter(Mandatory=$true)][string]$Source,
+        [Parameter(Mandatory=$true)][string]$ProjectRoot,
+        [Parameter(Mandatory=$true)][string]$ProjectId,
+        [switch]$VerifyAssets
+    )
+    $sourceFull = [IO.Path]::GetFullPath($Source)
+    $rootFull = [IO.Path]::GetFullPath($ProjectRoot).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    $prefix = $rootFull + [IO.Path]::DirectorySeparatorChar
+    if (-not $sourceFull.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'SPP source must be inside ProjectRoot.' }
+    Assert-SharnouNoReparsePath -Root $rootFull -TargetPath $sourceFull -RequireLeaf
+    $sourceBytes = [IO.File]::ReadAllBytes($sourceFull)
+    if ($sourceBytes.Length -gt 1048576) { throw 'SPP source exceeds the 1 MiB limit.' }
+    if ($sourceBytes.Length -ge 3 -and $sourceBytes[0] -eq 0xEF -and $sourceBytes[1] -eq 0xBB -and $sourceBytes[2] -eq 0xBF) { throw 'SPP UTF-8 BOM is not accepted.' }
+    $utf8 = [Text.UTF8Encoding]::new($false,$true)
+    try { $sourceText = $utf8.GetString($sourceBytes) } catch { throw 'SPP source is not valid UTF-8.' }
+    $relativeSource = $sourceFull.Substring($prefix.Length).Replace('\','/')
+    Assert-SharnouRelativePath -Path $relativeSource -Context 'SPP source path'
+    $sourceHash = (Get-FileHash -LiteralPath $sourceFull -Algorithm SHA256).Hash.ToLowerInvariant()
+    $tokens = Read-SharnouSppTokens -Text $sourceText
+    $commands = [System.Collections.Generic.List[object]]::new()
+    $cursor = 0
+    $bound = $false
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    while ($cursor -lt $tokens.Count) {
+        $op = [string]$tokens[$cursor].Value
+        $lineNo = [int]$tokens[$cursor].Line
+        $cursor++
+        $args = [System.Collections.Generic.List[object]]::new()
+        while ($cursor -lt $tokens.Count -and $tokens[$cursor].Line -eq $lineNo) { $args.Add($tokens[$cursor]); $cursor++ }
+        $values = @($args | ForEach-Object { [string]$_.Value })
+        if (-not $bound -and $commands.Count -eq 0 -and $op -cne 'project_bind') { throw ("Line {0}: first SPP operation must be project_bind." -f $lineNo) }
+        switch -CaseSensitive ($op) {
+            'project_bind' {
+                if ($bound) { throw ("Line {0}: project_bind may appear only once." -f $lineNo) }
+                if ($values.Count -ne 1 -or $values[0] -cne $ProjectId) { throw ("Line {0}: project_bind must match canonical project id '{1}'." -f $lineNo,$ProjectId) }
+                $bound = $true
+                $commands.Add([ordered]@{ op='project_bind'; project=$values[0]; line=$lineNo })
+            }
+            'generate_content' {
+                if ($values.Count -ne 1 -or $values[0] -notmatch '^[A-Za-z0-9][A-Za-z0-9 _/-]{0,95}$' -or $values[0] -match '(^|/)\.\.?(/|$)') { throw ("Line {0}: invalid generate_content domain." -f $lineNo) }
+                $commands.Add([ordered]@{ op='generate_content'; domain=$values[0]; line=$lineNo })
+            }
+            'actor_spawn' {
+                if ($values.Count -ne 1 -or $values[0] -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$') { throw ("Line {0}: actor_spawn requires one valid actor id." -f $lineNo) }
+                $commands.Add([ordered]@{ op='actor_spawn'; actor=$values[0]; line=$lineNo })
+            }
+            'set_pos' {
+                if ($values.Count -ne 3) { throw ("Line {0}: set_pos requires exactly x y z." -f $lineNo) }
+                $coords = [System.Collections.Generic.List[double]]::new()
+                foreach ($value in $values) {
+                    [double]$number = 0
+                    if (-not [double]::TryParse($value,[Globalization.NumberStyles]::Float,$culture,[ref]$number) -or [double]::IsNaN($number) -or [double]::IsInfinity($number) -or [math]::Abs($number) -gt 1000000) {
+                        throw ("Line {0}: invalid or out-of-range coordinate '{1}'." -f $lineNo,$value)
+                    }
+                    $coords.Add($number)
+                }
+                $commands.Add([ordered]@{ op='set_pos'; x=$coords[0]; y=$coords[1]; z=$coords[2]; line=$lineNo })
+            }
+            'bind_mesh' {
+                if ($values.Count -ne 1 -or $values[0] -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$') { throw ("Line {0}: bind_mesh requires one valid mesh id." -f $lineNo) }
+                $commands.Add([ordered]@{ op='bind_mesh'; mesh=$values[0]; line=$lineNo })
+            }
+            'texture_asset' {
+                if ($values.Count -ne 1) { throw ("Line {0}: texture_asset requires one relative asset path." -f $lineNo) }
+                Assert-SharnouRelativePath -Path $values[0] -Context 'texture_asset path'
+                $commands.Add((New-SharnouAssetCommand -Operation 'texture_asset' -AssetPath $values[0] -Root $rootFull -Line $lineNo -VerifyAssets:$VerifyAssets))
+            }
+            'texture_avif' {
+                if ($values.Count -ne 1) { throw ("Line {0}: texture_avif requires one relative asset path." -f $lineNo) }
+                Assert-SharnouRelativePath -Path $values[0] -Context 'texture_avif path'
+                if ([IO.Path]::GetExtension($values[0]) -cne '.avif') { throw ("Line {0}: texture_avif requires a .avif asset." -f $lineNo) }
+                $commands.Add((New-SharnouAssetCommand -Operation 'texture_avif' -AssetPath $values[0] -Root $rootFull -Line $lineNo -VerifyAssets:$VerifyAssets))
+            }
+            default { throw ("Line {0}: unknown SPP operation '{1}'." -f $lineNo,$op) }
+        }
+        if ($commands.Count -gt 10000) { throw 'SPP command count exceeds 10,000.' }
+    }
+    if (-not $bound) { throw 'SPP source must contain project_bind for its canonical project.' }
+    return [ordered]@{
+        schema='sharnou-bytecode/1'
+        project_id=$ProjectId
+        source=[ordered]@{ path=$relativeSource; sha256=$sourceHash }
+        commands=@($commands.ToArray())
+    }
+}
+
+function Write-SharnouAtomicUtf8 {
+    param([string]$Path,[string]$Text)
+    $full = [IO.Path]::GetFullPath($Path)
+    $dir = Split-Path -Parent $full
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $temp = Join-Path $dir ('.' + [IO.Path]::GetFileName($full) + '.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    try {
+        [IO.File]::WriteAllText($temp,$Text,$utf8)
+        if (Test-Path -LiteralPath $full -PathType Leaf) {
+            $backup = $temp + '.backup'
+            [IO.File]::Replace($temp,$full,$backup)
+            if (Test-Path -LiteralPath $backup -PathType Leaf) { [IO.File]::Delete($backup) }
+        } else {
+            [IO.File]::Move($temp,$full)
+        }
+    } finally {
+        if (Test-Path -LiteralPath $temp -PathType Leaf) { [IO.File]::Delete($temp) }
+    }
+}
+
+function ConvertTo-SharnouBytecodeFile {
+    param([string]$Source,[string]$ProjectRoot,[string]$ProjectId,[string]$Output,[switch]$VerifyAssets)
+    $doc = ConvertFrom-SharnouSpp -Source $Source -ProjectRoot $ProjectRoot -ProjectId $ProjectId -VerifyAssets:$VerifyAssets
+    $json = ConvertTo-Json -InputObject $doc -Depth 16 -Compress
+    Write-SharnouAtomicUtf8 -Path $Output -Text $json
+    return [pscustomobject]@{
+        schema=$doc.schema
+        project_id=$doc.project_id
+        command_count=$doc.commands.Count
+        source_path=$doc.source.path
+        source_sha256=$doc.source.sha256
+        output_sha256=(Get-FileHash -LiteralPath $Output -Algorithm SHA256).Hash.ToLowerInvariant()
+        output_bytes=[long](Get-Item -LiteralPath $Output).Length
+    }
+}
+
+function ConvertFrom-SharnouProjectV1ToV2 {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$InputPath,
+        [Parameter(Mandatory=$true)][string]$OutputPath
+    )
+    $inputFull = [IO.Path]::GetFullPath($InputPath)
+    $outputFull = [IO.Path]::GetFullPath($OutputPath)
+    if ($inputFull.Equals($outputFull,[StringComparison]::OrdinalIgnoreCase)) { throw 'Migration output must not overwrite the original source.' }
+    if (-not (Test-Path -LiteralPath $inputFull -PathType Leaf)) { throw 'Legacy v1 input file does not exist.' }
+    $sourceHash = (Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant()
+    $legacy = Read-SharnouJsonFile -Path $inputFull
+    if ($legacy -isnot [System.Collections.IDictionary] -or $legacy.schema -cne 'sharnou-project/1') { throw 'Migration accepts only sharnou-project/1.' }
+
+    # Two exact historical Honour War v1 profiles have been recovered from
+    # Git history. No generic v1 field coercion is permitted.
+    if ($legacy.ContainsKey('forbidden_active_dependencies')) {
+        $profile = 'honour-war-v1-ide-protocol/1'
+        Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Allowed @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Context 'v1 IDE protocol'
+        Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_repository','runtime_relative') -Allowed @('id','source_repository','runtime_relative') -Context 'v1 Engine'
+        Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
+        if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
+        if ($legacy.engine.id -cne 'SharnouEngine' -or $legacy.engine.source_repository -cne 'https://github.com/Sharnou/Honour-War') { throw 'Historical v1 Engine project-repository identity mismatch.' }
+        Assert-SharnouRelativePath -Path $legacy.engine.runtime_relative -Context 'v1 engine.runtime_relative'
+        Assert-SharnouStringArray -Value $legacy.forbidden_active_dependencies -Context 'v1 forbidden_active_dependencies' -MaxItems 64
+        Assert-SharnouStringArray -Value $legacy.content_pipeline -Context 'v1 content_pipeline' -MaxItems 128
+        $projectRepository = [string]$legacy.engine.source_repository
+        $runtimeCandidates = @([string]$legacy.engine.runtime_relative)
+        $runtimeArgs = @()
+        $sourceRoot = $null
+        $movement = $null
+        $commandExamples = @()
+        $contentPipeline = @($legacy.content_pipeline)
+        $forbidden = @($legacy.forbidden_active_dependencies)
+        $legacyMode = 'LEGACY_V1_IDE_PROTOCOL'
+        $nativeCppNote = ''
+        $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_repository -> canonical_identity.repository','engine.runtime_relative -> engine.runtime_candidates[0]','forbidden_active_dependencies -> build_policy.forbidden','content_pipeline -> authoring.content_pipeline')
+        $defaults = @('canonical_identity.canonical=true','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.name=Sharnou Engine','engine.mode=exclusive-runtime','engine.required_runtime_args=[]','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.network_downloads=false','build_policy.external_tool_bootstrap=false','build_policy.external_ide_authoring=false')
+    } elseif ($legacy.ContainsKey('forbidden_project_dependencies')) {
+        $profile = 'honour-war-v1-project-manifest/1'
+        Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Allowed @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Context 'v1 project manifest'
+        Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_root','runtime_candidates','required_runtime_args') -Allowed @('id','source_root','runtime_candidates','required_runtime_args') -Context 'v1 Engine'
+        Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        Assert-SharnouKeys -Object $legacy.authoring -Required @('movement','command_examples','content_pipeline') -Allowed @('movement','command_examples','content_pipeline') -Context 'v1 authoring'
+        Assert-SharnouKeys -Object $legacy.build_policy -Required @('mode','network_downloads','external_tool_bootstrap','native_cpp_rebuild_note') -Allowed @('mode','network_downloads','external_tool_bootstrap','native_cpp_rebuild_note') -Context 'v1 build policy'
+        if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
+        if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
+        if ($legacy.engine.id -cne 'SharnouEngine') { throw 'Historical v1 Engine identity mismatch.' }
+        if ($legacy.build_policy.network_downloads -isnot [bool] -or $legacy.build_policy.network_downloads -or $legacy.build_policy.external_tool_bootstrap -isnot [bool] -or $legacy.build_policy.external_tool_bootstrap) { throw 'Historical v1 policy cannot enable downloads or external tool bootstrap.' }
+        Assert-SharnouRelativePath -Path $legacy.engine.source_root -Context 'v1 engine.source_root'
+        Assert-SharnouStringArray -Value $legacy.engine.runtime_candidates -Context 'v1 engine.runtime_candidates' -MaxItems 16
+        if ($legacy.engine.runtime_candidates.Count -eq 0) { throw 'Historical v1 runtime_candidates must not be empty.' }
+        foreach ($candidate in $legacy.engine.runtime_candidates) { Assert-SharnouRelativePath -Path $candidate -Context 'v1 engine.runtime_candidates' }
+        Assert-SharnouStringArray -Value $legacy.engine.required_runtime_args -Context 'v1 engine.required_runtime_args' -MaxItems 64
+        Assert-SharnouString -Value $legacy.authoring.movement -Context 'v1 authoring.movement'
+        Assert-SharnouStringArray -Value $legacy.authoring.command_examples -Context 'v1 authoring.command_examples' -MaxItems 64
+        Assert-SharnouStringArray -Value $legacy.authoring.content_pipeline -Context 'v1 authoring.content_pipeline' -MaxItems 128
+        Assert-SharnouStringArray -Value $legacy.forbidden_project_dependencies -Context 'v1 forbidden_project_dependencies' -MaxItems 64
+        Assert-SharnouString -Value $legacy.build_policy.mode -Context 'v1 build_policy.mode'
+        Assert-SharnouString -Value $legacy.build_policy.native_cpp_rebuild_note -Context 'v1 build_policy.native_cpp_rebuild_note' -MaxLength 512
+        $projectRepository = 'https://github.com/Sharnou/Honour-War'
+        $runtimeCandidates = @($legacy.engine.runtime_candidates)
+        $runtimeArgs = @($legacy.engine.required_runtime_args)
+        $sourceRoot = [string]$legacy.engine.source_root
+        $movement = [string]$legacy.authoring.movement
+        $commandExamples = @($legacy.authoring.command_examples)
+        $contentPipeline = @($legacy.authoring.content_pipeline)
+        $forbidden = @($legacy.forbidden_project_dependencies)
+        $legacyMode = [string]$legacy.build_policy.mode
+        $nativeCppNote = [string]$legacy.build_policy.native_cpp_rebuild_note
+        $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_root -> engine.source_root','engine.runtime_candidates -> engine.runtime_candidates','engine.required_runtime_args -> engine.required_runtime_args','authoring.movement -> movement','authoring.command_examples -> authoring.command_examples','authoring.content_pipeline -> authoring.content_pipeline','forbidden_project_dependencies -> build_policy.forbidden','build_policy.mode -> build_policy.legacy_mode','build_policy.native_cpp_rebuild_note -> build_policy.native_cpp_rebuild_note')
+        $defaults = @('canonical_identity.repository=https://github.com/Sharnou/Honour-War','canonical_identity.canonical=true','engine.name=Sharnou Engine','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.mode=exclusive-runtime','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.external_ide_authoring=false')
+    } else {
+        throw 'Unrecognized sharnou-project/1 profile. No fields were coerced or discarded.'
+    }
+
+    if ($legacy.project.id -cne 'honour-war' -or $projectRepository -cne 'https://github.com/Sharnou/Honour-War') { throw 'The recovered v1 adapters are limited to canonical Honour War.' }
+    $forbiddenUnique = [System.Collections.Generic.List[string]]::new()
+    $forbiddenSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $forbidden) { if ($forbiddenSet.Add([string]$entry)) { $forbiddenUnique.Add([string]$entry) } }
+
+    $v2 = [ordered]@{
+        schema='sharnou-project/2'
+        canonical_identity=[ordered]@{ project_id=[string]$legacy.project.id; project_name=[string]$legacy.project.name; repository=$projectRepository; canonical=$true }
+        project=[ordered]@{ id=[string]$legacy.project.id; name=[string]$legacy.project.name; genre=[string]$legacy.project.genre }
+        ide=[ordered]@{ id='Sharnou-IDE'; repository='https://github.com/Sharnou/Sharnou-IDE'; mode='authoritative' }
+        engine=[ordered]@{ id='SharnouEngine'; name='Sharnou Engine'; repository='https://github.com/Sharnou/Sharnou-Engine'; mode='exclusive-runtime'; runtime_candidates=@($runtimeCandidates) }
+        asset_format_policy=[ordered]@{
+            preserve_original_sources=$true
+            source_asset_intake='LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY'
+            unknown_input='preserve-for-inspection-only'
+            glTF_ktx2_extension='KHR_texture_basisu'
+            conditional_source_model_intake=@('.fbx','.obj')
+            source_model_adapter_requirement='REGISTERED_SHARNOU_OWNED_IMPORTER_MUST_BE_INDEPENDENTLY_QUALIFIED'
+            qualified_fbx_obj_importer_currently_established=$false
+            silent_conversion=$false
+        }
+        build_policy=[ordered]@{
+            network_downloads=$false
+            external_tool_bootstrap=$false
+            external_ide_authoring=$false
+            forbidden=@($forbiddenUnique.ToArray())
+            legacy_mode=$legacyMode
+            compiler_installation='UNSPECIFIED_IN_V1'
+            runtime_policy='UNSPECIFIED_IN_V1'
+        }
+        project_schema_compatibility=[ordered]@{
+            canonical_new_project_schema='sharnou-project/2'
+            legacy_import_schema='sharnou-project/1'
+            legacy_migration='EXPLICIT_DETERMINISTIC_NON_DESTRUCTIVE_V1_TO_V2'
+            preserve_original=$true
+            reject_unknown_major_versions=$true
+            silent_coercion=$false
+            bytecode_schema='sharnou-bytecode/1'
+            bytecode_is_separate_contract=$true
+            migration_implementation_status='MAPPED_HISTORICAL_V1_PROFILE'
+        }
+    }
+    if ($null -ne $sourceRoot) { $v2.engine['source_root'] = $sourceRoot }
+    if ($runtimeArgs.Count -gt 0) { $v2.engine['required_runtime_args'] = @($runtimeArgs) }
+    if (-not [string]::IsNullOrWhiteSpace($movement)) { $v2['movement'] = $movement }
+    if ($commandExamples.Count -gt 0 -or $profile -eq 'honour-war-v1-ide-protocol/1') {
+        $v2['authoring'] = [ordered]@{ content_pipeline=@($contentPipeline) }
+        if ($commandExamples.Count -gt 0) { $v2.authoring['command_examples']=@($commandExamples) }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($nativeCppNote)) { $v2.build_policy['native_cpp_rebuild_note']=$nativeCppNote }
+
+    [void](Test-SharnouProjectDocument -Document $v2)
+    $json = ConvertTo-Json -InputObject $v2 -Depth 24 -Compress
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
+    $outputHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','').ToLowerInvariant()
+    if ((Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sourceHash) { throw 'Legacy source bytes changed before migration output publication.' }
+    Write-SharnouAtomicUtf8 -Path $outputFull -Text $json
+    if ((Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sourceHash) { throw 'Legacy source bytes changed during migration output publication.' }
+
+    return [ordered]@{
+        schema='sharnou-project-migration-receipt/1'
+        migration='sharnou-project/1-to-sharnou-project/2-honour-war-adapters/2'
+        profile=$profile
+        source_sha256=$sourceHash
+        output_sha256=$outputHash
+        mapped_fields=@($mapped)
+        defaults=@($defaults)
+        diagnostics=@(
+            'Historical authoring pipeline is preserved as metadata and does not qualify or enable an FBX/OBJ importer.',
+            'The recovered v1 profiles contain no authoritative per-asset SHA-256 manifest.'
+        )
+        original_preserved=$true
+    }
+}
+
+) { throw ("Line {0}: malformed texture_asset expected SHA-256 declaration." -f $lineNo) }
+                    $expected = $Matches[1]
+                }
+                $commands.Add((New-SharnouAssetCommand -Operation 'texture_asset' -AssetPath $values[0] -Root $rootFull -Line $lineNo -ExpectedSha256 $expected -VerifyAssets:$VerifyAssets))
+            }
+            'texture_avif' {
+                if ($values.Count -ne 1) { throw ("Line {0}: texture_avif requires one relative asset path." -f $lineNo) }
+                Assert-SharnouRelativePath -Path $values[0] -Context 'texture_avif path'
+                if ([IO.Path]::GetExtension($values[0]) -cne '.avif') { throw ("Line {0}: texture_avif requires a .avif asset." -f $lineNo) }
+                $commands.Add((New-SharnouAssetCommand -Operation 'texture_avif' -AssetPath $values[0] -Root $rootFull -Line $lineNo -VerifyAssets:$VerifyAssets))
+            }
+            default { throw ("Line {0}: unknown SPP operation '{1}'." -f $lineNo,$op) }
+        }
+        if ($commands.Count -gt 10000) { throw 'SPP command count exceeds 10,000.' }
+    }
+    if (-not $bound) { throw 'SPP source must contain project_bind for its canonical project.' }
+    return [ordered]@{
+        schema='sharnou-bytecode/1'
+        project_id=$ProjectId
+        source=[ordered]@{ path=$relativeSource; sha256=$sourceHash }
+        commands=@($commands.ToArray())
+    }
+}
+
+function Write-SharnouAtomicUtf8 {
+    param([string]$Path,[string]$Text)
+    $full = [IO.Path]::GetFullPath($Path)
+    $dir = Split-Path -Parent $full
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $temp = Join-Path $dir ('.' + [IO.Path]::GetFileName($full) + '.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    try {
+        [IO.File]::WriteAllText($temp,$Text,$utf8)
+        if (Test-Path -LiteralPath $full -PathType Leaf) {
+            $backup = $temp + '.backup'
+            [IO.File]::Replace($temp,$full,$backup)
+            if (Test-Path -LiteralPath $backup -PathType Leaf) { [IO.File]::Delete($backup) }
+        } else {
+            [IO.File]::Move($temp,$full)
+        }
+    } finally {
+        if (Test-Path -LiteralPath $temp -PathType Leaf) { [IO.File]::Delete($temp) }
+    }
+}
+
+function ConvertTo-SharnouBytecodeFile {
+    param([string]$Source,[string]$ProjectRoot,[string]$ProjectId,[string]$Output,[switch]$VerifyAssets)
+    $doc = ConvertFrom-SharnouSpp -Source $Source -ProjectRoot $ProjectRoot -ProjectId $ProjectId -VerifyAssets:$VerifyAssets
+    $json = ConvertTo-Json -InputObject $doc -Depth 16 -Compress
+    Write-SharnouAtomicUtf8 -Path $Output -Text $json
+    return [pscustomobject]@{
+        schema=$doc.schema
+        project_id=$doc.project_id
+        command_count=$doc.commands.Count
+        source_path=$doc.source.path
+        source_sha256=$doc.source.sha256
+        output_sha256=(Get-FileHash -LiteralPath $Output -Algorithm SHA256).Hash.ToLowerInvariant()
+        output_bytes=[long](Get-Item -LiteralPath $Output).Length
+    }
+}
+
+function ConvertFrom-SharnouProjectV1ToV2 {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$InputPath,
+        [Parameter(Mandatory=$true)][string]$OutputPath
+    )
+    $inputFull = [IO.Path]::GetFullPath($InputPath)
+    $outputFull = [IO.Path]::GetFullPath($OutputPath)
+    if ($inputFull.Equals($outputFull,[StringComparison]::OrdinalIgnoreCase)) { throw 'Migration output must not overwrite the original source.' }
+    if (-not (Test-Path -LiteralPath $inputFull -PathType Leaf)) { throw 'Legacy v1 input file does not exist.' }
+    $sourceHash = (Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant()
+    $legacy = Read-SharnouJsonFile -Path $inputFull
+    if ($legacy -isnot [System.Collections.IDictionary] -or $legacy.schema -cne 'sharnou-project/1') { throw 'Migration accepts only sharnou-project/1.' }
+
+    # Two exact historical Honour War v1 profiles have been recovered from
+    # Git history. No generic v1 field coercion is permitted.
+    if ($legacy.ContainsKey('forbidden_active_dependencies')) {
+        $profile = 'honour-war-v1-ide-protocol/1'
+        Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Allowed @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Context 'v1 IDE protocol'
+        Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_repository','runtime_relative') -Allowed @('id','source_repository','runtime_relative') -Context 'v1 Engine'
+        Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
+        if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
+        if ($legacy.engine.id -cne 'SharnouEngine' -or $legacy.engine.source_repository -cne 'https://github.com/Sharnou/Honour-War') { throw 'Historical v1 Engine project-repository identity mismatch.' }
+        Assert-SharnouRelativePath -Path $legacy.engine.runtime_relative -Context 'v1 engine.runtime_relative'
+        Assert-SharnouStringArray -Value $legacy.forbidden_active_dependencies -Context 'v1 forbidden_active_dependencies' -MaxItems 64
+        Assert-SharnouStringArray -Value $legacy.content_pipeline -Context 'v1 content_pipeline' -MaxItems 128
+        $projectRepository = [string]$legacy.engine.source_repository
+        $runtimeCandidates = @([string]$legacy.engine.runtime_relative)
+        $runtimeArgs = @()
+        $sourceRoot = $null
+        $movement = $null
+        $commandExamples = @()
+        $contentPipeline = @($legacy.content_pipeline)
+        $forbidden = @($legacy.forbidden_active_dependencies)
+        $legacyMode = 'LEGACY_V1_IDE_PROTOCOL'
+        $nativeCppNote = ''
+        $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_repository -> canonical_identity.repository','engine.runtime_relative -> engine.runtime_candidates[0]','forbidden_active_dependencies -> build_policy.forbidden','content_pipeline -> authoring.content_pipeline')
+        $defaults = @('canonical_identity.canonical=true','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.name=Sharnou Engine','engine.mode=exclusive-runtime','engine.required_runtime_args=[]','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.network_downloads=false','build_policy.external_tool_bootstrap=false','build_policy.external_ide_authoring=false')
+    } elseif ($legacy.ContainsKey('forbidden_project_dependencies')) {
+        $profile = 'honour-war-v1-project-manifest/1'
+        Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Allowed @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Context 'v1 project manifest'
+        Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_root','runtime_candidates','required_runtime_args') -Allowed @('id','source_root','runtime_candidates','required_runtime_args') -Context 'v1 Engine'
+        Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        Assert-SharnouKeys -Object $legacy.authoring -Required @('movement','command_examples','content_pipeline') -Allowed @('movement','command_examples','content_pipeline') -Context 'v1 authoring'
+        Assert-SharnouKeys -Object $legacy.build_policy -Required @('mode','network_downloads','external_tool_bootstrap','native_cpp_rebuild_note') -Allowed @('mode','network_downloads','external_tool_bootstrap','native_cpp_rebuild_note') -Context 'v1 build policy'
+        if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
+        if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
+        if ($legacy.engine.id -cne 'SharnouEngine') { throw 'Historical v1 Engine identity mismatch.' }
+        if ($legacy.build_policy.network_downloads -isnot [bool] -or $legacy.build_policy.network_downloads -or $legacy.build_policy.external_tool_bootstrap -isnot [bool] -or $legacy.build_policy.external_tool_bootstrap) { throw 'Historical v1 policy cannot enable downloads or external tool bootstrap.' }
+        Assert-SharnouRelativePath -Path $legacy.engine.source_root -Context 'v1 engine.source_root'
+        Assert-SharnouStringArray -Value $legacy.engine.runtime_candidates -Context 'v1 engine.runtime_candidates' -MaxItems 16
+        if ($legacy.engine.runtime_candidates.Count -eq 0) { throw 'Historical v1 runtime_candidates must not be empty.' }
+        foreach ($candidate in $legacy.engine.runtime_candidates) { Assert-SharnouRelativePath -Path $candidate -Context 'v1 engine.runtime_candidates' }
+        Assert-SharnouStringArray -Value $legacy.engine.required_runtime_args -Context 'v1 engine.required_runtime_args' -MaxItems 64
+        Assert-SharnouString -Value $legacy.authoring.movement -Context 'v1 authoring.movement'
+        Assert-SharnouStringArray -Value $legacy.authoring.command_examples -Context 'v1 authoring.command_examples' -MaxItems 64
+        Assert-SharnouStringArray -Value $legacy.authoring.content_pipeline -Context 'v1 authoring.content_pipeline' -MaxItems 128
+        Assert-SharnouStringArray -Value $legacy.forbidden_project_dependencies -Context 'v1 forbidden_project_dependencies' -MaxItems 64
+        Assert-SharnouString -Value $legacy.build_policy.mode -Context 'v1 build_policy.mode'
+        Assert-SharnouString -Value $legacy.build_policy.native_cpp_rebuild_note -Context 'v1 build_policy.native_cpp_rebuild_note' -MaxLength 512
+        $projectRepository = 'https://github.com/Sharnou/Honour-War'
+        $runtimeCandidates = @($legacy.engine.runtime_candidates)
+        $runtimeArgs = @($legacy.engine.required_runtime_args)
+        $sourceRoot = [string]$legacy.engine.source_root
+        $movement = [string]$legacy.authoring.movement
+        $commandExamples = @($legacy.authoring.command_examples)
+        $contentPipeline = @($legacy.authoring.content_pipeline)
+        $forbidden = @($legacy.forbidden_project_dependencies)
+        $legacyMode = [string]$legacy.build_policy.mode
+        $nativeCppNote = [string]$legacy.build_policy.native_cpp_rebuild_note
+        $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_root -> engine.source_root','engine.runtime_candidates -> engine.runtime_candidates','engine.required_runtime_args -> engine.required_runtime_args','authoring.movement -> movement','authoring.command_examples -> authoring.command_examples','authoring.content_pipeline -> authoring.content_pipeline','forbidden_project_dependencies -> build_policy.forbidden','build_policy.mode -> build_policy.legacy_mode','build_policy.native_cpp_rebuild_note -> build_policy.native_cpp_rebuild_note')
+        $defaults = @('canonical_identity.repository=https://github.com/Sharnou/Honour-War','canonical_identity.canonical=true','engine.name=Sharnou Engine','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.mode=exclusive-runtime','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.external_ide_authoring=false')
+    } else {
+        throw 'Unrecognized sharnou-project/1 profile. No fields were coerced or discarded.'
+    }
+
+    if ($legacy.project.id -cne 'honour-war' -or $projectRepository -cne 'https://github.com/Sharnou/Honour-War') { throw 'The recovered v1 adapters are limited to canonical Honour War.' }
+    $forbiddenUnique = [System.Collections.Generic.List[string]]::new()
+    $forbiddenSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $forbidden) { if ($forbiddenSet.Add([string]$entry)) { $forbiddenUnique.Add([string]$entry) } }
+
+    $v2 = [ordered]@{
+        schema='sharnou-project/2'
+        canonical_identity=[ordered]@{ project_id=[string]$legacy.project.id; project_name=[string]$legacy.project.name; repository=$projectRepository; canonical=$true }
+        project=[ordered]@{ id=[string]$legacy.project.id; name=[string]$legacy.project.name; genre=[string]$legacy.project.genre }
+        ide=[ordered]@{ id='Sharnou-IDE'; repository='https://github.com/Sharnou/Sharnou-IDE'; mode='authoritative' }
+        engine=[ordered]@{ id='SharnouEngine'; name='Sharnou Engine'; repository='https://github.com/Sharnou/Sharnou-Engine'; mode='exclusive-runtime'; runtime_candidates=@($runtimeCandidates) }
+        asset_format_policy=[ordered]@{
+            preserve_original_sources=$true
+            source_asset_intake='LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY'
+            unknown_input='preserve-for-inspection-only'
+            glTF_ktx2_extension='KHR_texture_basisu'
+            conditional_source_model_intake=@('.fbx','.obj')
+            source_model_adapter_requirement='REGISTERED_SHARNOU_OWNED_IMPORTER_MUST_BE_INDEPENDENTLY_QUALIFIED'
+            qualified_fbx_obj_importer_currently_established=$false
+            silent_conversion=$false
+        }
+        build_policy=[ordered]@{
+            network_downloads=$false
+            external_tool_bootstrap=$false
+            external_ide_authoring=$false
+            forbidden=@($forbiddenUnique.ToArray())
+            legacy_mode=$legacyMode
+            compiler_installation='UNSPECIFIED_IN_V1'
+            runtime_policy='UNSPECIFIED_IN_V1'
+        }
+        project_schema_compatibility=[ordered]@{
+            canonical_new_project_schema='sharnou-project/2'
+            legacy_import_schema='sharnou-project/1'
+            legacy_migration='EXPLICIT_DETERMINISTIC_NON_DESTRUCTIVE_V1_TO_V2'
+            preserve_original=$true
+            reject_unknown_major_versions=$true
+            silent_coercion=$false
+            bytecode_schema='sharnou-bytecode/1'
+            bytecode_is_separate_contract=$true
+            migration_implementation_status='MAPPED_HISTORICAL_V1_PROFILE'
+        }
+    }
+    if ($null -ne $sourceRoot) { $v2.engine['source_root'] = $sourceRoot }
+    if ($runtimeArgs.Count -gt 0) { $v2.engine['required_runtime_args'] = @($runtimeArgs) }
+    if (-not [string]::IsNullOrWhiteSpace($movement)) { $v2['movement'] = $movement }
+    if ($commandExamples.Count -gt 0 -or $profile -eq 'honour-war-v1-ide-protocol/1') {
+        $v2['authoring'] = [ordered]@{ content_pipeline=@($contentPipeline) }
+        if ($commandExamples.Count -gt 0) { $v2.authoring['command_examples']=@($commandExamples) }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($nativeCppNote)) { $v2.build_policy['native_cpp_rebuild_note']=$nativeCppNote }
+
+    [void](Test-SharnouProjectDocument -Document $v2)
+    $json = ConvertTo-Json -InputObject $v2 -Depth 24 -Compress
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
+    $outputHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','').ToLowerInvariant()
+    if ((Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sourceHash) { throw 'Legacy source bytes changed before migration output publication.' }
+    Write-SharnouAtomicUtf8 -Path $outputFull -Text $json
+    if ((Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sourceHash) { throw 'Legacy source bytes changed during migration output publication.' }
+
+    return [ordered]@{
+        schema='sharnou-project-migration-receipt/1'
+        migration='sharnou-project/1-to-sharnou-project/2-honour-war-adapters/2'
+        profile=$profile
+        source_sha256=$sourceHash
+        output_sha256=$outputHash
+        mapped_fields=@($mapped)
+        defaults=@($defaults)
+        diagnostics=@(
+            'Historical authoring pipeline is preserved as metadata and does not qualify or enable an FBX/OBJ importer.',
+            'The recovered v1 profiles contain no authoritative per-asset SHA-256 manifest.'
+        )
+        original_preserved=$true
+    }
+}
+
+) {
+        throw 'Expected asset SHA-256 must contain exactly 64 hexadecimal characters.'
+    }
+    $item = [ordered]@{ op=$Operation; asset=$AssetPath; line=$Line }
+    if (-not [string]::IsNullOrEmpty($ExpectedSha256)) { $item.expected_asset_sha256 = $ExpectedSha256.ToLowerInvariant() }
+    if ($VerifyAssets -or -not [string]::IsNullOrEmpty($ExpectedSha256)) {
+        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw "Referenced asset is missing: $AssetPath" }
+        $file = Get-Item -LiteralPath $full -Force
+        if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Referenced asset is a reparse point: $AssetPath" }
+        $actual = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant()
+        if (-not [string]::IsNullOrEmpty($ExpectedSha256) -and $actual -cne $ExpectedSha256.ToLowerInvariant()) {
+            throw ("Referenced asset SHA-256 mismatch for '{0}': expected {1}, observed {2}." -f $AssetPath,$ExpectedSha256.ToLowerInvariant(),$actual)
+        }
+        $item.asset_sha256 = $actual
+        $item.asset_bytes = [long]$file.Length
+    }
+    return $item
+}
+
+function ConvertFrom-SharnouSpp {
+    param(
+        [Parameter(Mandatory=$true)][string]$Source,
+        [Parameter(Mandatory=$true)][string]$ProjectRoot,
+        [Parameter(Mandatory=$true)][string]$ProjectId,
+        [switch]$VerifyAssets
+    )
+    $sourceFull = [IO.Path]::GetFullPath($Source)
+    $rootFull = [IO.Path]::GetFullPath($ProjectRoot).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    $prefix = $rootFull + [IO.Path]::DirectorySeparatorChar
+    if (-not $sourceFull.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'SPP source must be inside ProjectRoot.' }
+    Assert-SharnouNoReparsePath -Root $rootFull -TargetPath $sourceFull -RequireLeaf
+    $sourceBytes = [IO.File]::ReadAllBytes($sourceFull)
+    if ($sourceBytes.Length -gt 1048576) { throw 'SPP source exceeds the 1 MiB limit.' }
+    if ($sourceBytes.Length -ge 3 -and $sourceBytes[0] -eq 0xEF -and $sourceBytes[1] -eq 0xBB -and $sourceBytes[2] -eq 0xBF) { throw 'SPP UTF-8 BOM is not accepted.' }
+    $utf8 = [Text.UTF8Encoding]::new($false,$true)
+    try { $sourceText = $utf8.GetString($sourceBytes) } catch { throw 'SPP source is not valid UTF-8.' }
+    $relativeSource = $sourceFull.Substring($prefix.Length).Replace('\','/')
+    Assert-SharnouRelativePath -Path $relativeSource -Context 'SPP source path'
+    $sourceHash = (Get-FileHash -LiteralPath $sourceFull -Algorithm SHA256).Hash.ToLowerInvariant()
+    $tokens = Read-SharnouSppTokens -Text $sourceText
+    $commands = [System.Collections.Generic.List[object]]::new()
+    $cursor = 0
+    $bound = $false
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    while ($cursor -lt $tokens.Count) {
+        $op = [string]$tokens[$cursor].Value
+        $lineNo = [int]$tokens[$cursor].Line
+        $cursor++
+        $args = [System.Collections.Generic.List[object]]::new()
+        while ($cursor -lt $tokens.Count -and $tokens[$cursor].Line -eq $lineNo) { $args.Add($tokens[$cursor]); $cursor++ }
+        $values = @($args | ForEach-Object { [string]$_.Value })
+        if (-not $bound -and $commands.Count -eq 0 -and $op -cne 'project_bind') { throw ("Line {0}: first SPP operation must be project_bind." -f $lineNo) }
+        switch -CaseSensitive ($op) {
+            'project_bind' {
+                if ($bound) { throw ("Line {0}: project_bind may appear only once." -f $lineNo) }
+                if ($values.Count -ne 1 -or $values[0] -cne $ProjectId) { throw ("Line {0}: project_bind must match canonical project id '{1}'." -f $lineNo,$ProjectId) }
+                $bound = $true
+                $commands.Add([ordered]@{ op='project_bind'; project=$values[0]; line=$lineNo })
+            }
+            'generate_content' {
+                if ($values.Count -ne 1 -or $values[0] -notmatch '^[A-Za-z0-9][A-Za-z0-9 _/-]{0,95}$' -or $values[0] -match '(^|/)\.\.?(/|$)') { throw ("Line {0}: invalid generate_content domain." -f $lineNo) }
+                $commands.Add([ordered]@{ op='generate_content'; domain=$values[0]; line=$lineNo })
+            }
+            'actor_spawn' {
+                if ($values.Count -ne 1 -or $values[0] -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$') { throw ("Line {0}: actor_spawn requires one valid actor id." -f $lineNo) }
+                $commands.Add([ordered]@{ op='actor_spawn'; actor=$values[0]; line=$lineNo })
+            }
+            'set_pos' {
+                if ($values.Count -ne 3) { throw ("Line {0}: set_pos requires exactly x y z." -f $lineNo) }
+                $coords = [System.Collections.Generic.List[double]]::new()
+                foreach ($value in $values) {
+                    [double]$number = 0
+                    if (-not [double]::TryParse($value,[Globalization.NumberStyles]::Float,$culture,[ref]$number) -or [double]::IsNaN($number) -or [double]::IsInfinity($number) -or [math]::Abs($number) -gt 1000000) {
+                        throw ("Line {0}: invalid or out-of-range coordinate '{1}'." -f $lineNo,$value)
+                    }
+                    $coords.Add($number)
+                }
+                $commands.Add([ordered]@{ op='set_pos'; x=$coords[0]; y=$coords[1]; z=$coords[2]; line=$lineNo })
+            }
+            'bind_mesh' {
+                if ($values.Count -ne 1 -or $values[0] -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$') { throw ("Line {0}: bind_mesh requires one valid mesh id." -f $lineNo) }
+                $commands.Add([ordered]@{ op='bind_mesh'; mesh=$values[0]; line=$lineNo })
+            }
+            'texture_asset' {
+                if ($values.Count -ne 1) { throw ("Line {0}: texture_asset requires one relative asset path." -f $lineNo) }
+                Assert-SharnouRelativePath -Path $values[0] -Context 'texture_asset path'
+                $commands.Add((New-SharnouAssetCommand -Operation 'texture_asset' -AssetPath $values[0] -Root $rootFull -Line $lineNo -VerifyAssets:$VerifyAssets))
+            }
+            'texture_avif' {
+                if ($values.Count -ne 1) { throw ("Line {0}: texture_avif requires one relative asset path." -f $lineNo) }
+                Assert-SharnouRelativePath -Path $values[0] -Context 'texture_avif path'
+                if ([IO.Path]::GetExtension($values[0]) -cne '.avif') { throw ("Line {0}: texture_avif requires a .avif asset." -f $lineNo) }
+                $commands.Add((New-SharnouAssetCommand -Operation 'texture_avif' -AssetPath $values[0] -Root $rootFull -Line $lineNo -VerifyAssets:$VerifyAssets))
+            }
+            default { throw ("Line {0}: unknown SPP operation '{1}'." -f $lineNo,$op) }
+        }
+        if ($commands.Count -gt 10000) { throw 'SPP command count exceeds 10,000.' }
+    }
+    if (-not $bound) { throw 'SPP source must contain project_bind for its canonical project.' }
+    return [ordered]@{
+        schema='sharnou-bytecode/1'
+        project_id=$ProjectId
+        source=[ordered]@{ path=$relativeSource; sha256=$sourceHash }
+        commands=@($commands.ToArray())
+    }
+}
+
+function Write-SharnouAtomicUtf8 {
+    param([string]$Path,[string]$Text)
+    $full = [IO.Path]::GetFullPath($Path)
+    $dir = Split-Path -Parent $full
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $temp = Join-Path $dir ('.' + [IO.Path]::GetFileName($full) + '.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    try {
+        [IO.File]::WriteAllText($temp,$Text,$utf8)
+        if (Test-Path -LiteralPath $full -PathType Leaf) {
+            $backup = $temp + '.backup'
+            [IO.File]::Replace($temp,$full,$backup)
+            if (Test-Path -LiteralPath $backup -PathType Leaf) { [IO.File]::Delete($backup) }
+        } else {
+            [IO.File]::Move($temp,$full)
+        }
+    } finally {
+        if (Test-Path -LiteralPath $temp -PathType Leaf) { [IO.File]::Delete($temp) }
+    }
+}
+
+function ConvertTo-SharnouBytecodeFile {
+    param([string]$Source,[string]$ProjectRoot,[string]$ProjectId,[string]$Output,[switch]$VerifyAssets)
+    $doc = ConvertFrom-SharnouSpp -Source $Source -ProjectRoot $ProjectRoot -ProjectId $ProjectId -VerifyAssets:$VerifyAssets
+    $json = ConvertTo-Json -InputObject $doc -Depth 16 -Compress
+    Write-SharnouAtomicUtf8 -Path $Output -Text $json
+    return [pscustomobject]@{
+        schema=$doc.schema
+        project_id=$doc.project_id
+        command_count=$doc.commands.Count
+        source_path=$doc.source.path
+        source_sha256=$doc.source.sha256
+        output_sha256=(Get-FileHash -LiteralPath $Output -Algorithm SHA256).Hash.ToLowerInvariant()
+        output_bytes=[long](Get-Item -LiteralPath $Output).Length
+    }
+}
+
+function ConvertFrom-SharnouProjectV1ToV2 {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$InputPath,
+        [Parameter(Mandatory=$true)][string]$OutputPath
+    )
+    $inputFull = [IO.Path]::GetFullPath($InputPath)
+    $outputFull = [IO.Path]::GetFullPath($OutputPath)
+    if ($inputFull.Equals($outputFull,[StringComparison]::OrdinalIgnoreCase)) { throw 'Migration output must not overwrite the original source.' }
+    if (-not (Test-Path -LiteralPath $inputFull -PathType Leaf)) { throw 'Legacy v1 input file does not exist.' }
+    $sourceHash = (Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant()
+    $legacy = Read-SharnouJsonFile -Path $inputFull
+    if ($legacy -isnot [System.Collections.IDictionary] -or $legacy.schema -cne 'sharnou-project/1') { throw 'Migration accepts only sharnou-project/1.' }
+
+    # Two exact historical Honour War v1 profiles have been recovered from
+    # Git history. No generic v1 field coercion is permitted.
+    if ($legacy.ContainsKey('forbidden_active_dependencies')) {
+        $profile = 'honour-war-v1-ide-protocol/1'
+        Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Allowed @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Context 'v1 IDE protocol'
+        Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_repository','runtime_relative') -Allowed @('id','source_repository','runtime_relative') -Context 'v1 Engine'
+        Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
+        if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
+        if ($legacy.engine.id -cne 'SharnouEngine' -or $legacy.engine.source_repository -cne 'https://github.com/Sharnou/Honour-War') { throw 'Historical v1 Engine project-repository identity mismatch.' }
+        Assert-SharnouRelativePath -Path $legacy.engine.runtime_relative -Context 'v1 engine.runtime_relative'
+        Assert-SharnouStringArray -Value $legacy.forbidden_active_dependencies -Context 'v1 forbidden_active_dependencies' -MaxItems 64
+        Assert-SharnouStringArray -Value $legacy.content_pipeline -Context 'v1 content_pipeline' -MaxItems 128
+        $projectRepository = [string]$legacy.engine.source_repository
+        $runtimeCandidates = @([string]$legacy.engine.runtime_relative)
+        $runtimeArgs = @()
+        $sourceRoot = $null
+        $movement = $null
+        $commandExamples = @()
+        $contentPipeline = @($legacy.content_pipeline)
+        $forbidden = @($legacy.forbidden_active_dependencies)
+        $legacyMode = 'LEGACY_V1_IDE_PROTOCOL'
+        $nativeCppNote = ''
+        $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_repository -> canonical_identity.repository','engine.runtime_relative -> engine.runtime_candidates[0]','forbidden_active_dependencies -> build_policy.forbidden','content_pipeline -> authoring.content_pipeline')
+        $defaults = @('canonical_identity.canonical=true','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.name=Sharnou Engine','engine.mode=exclusive-runtime','engine.required_runtime_args=[]','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.network_downloads=false','build_policy.external_tool_bootstrap=false','build_policy.external_ide_authoring=false')
+    } elseif ($legacy.ContainsKey('forbidden_project_dependencies')) {
+        $profile = 'honour-war-v1-project-manifest/1'
+        Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Allowed @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Context 'v1 project manifest'
+        Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_root','runtime_candidates','required_runtime_args') -Allowed @('id','source_root','runtime_candidates','required_runtime_args') -Context 'v1 Engine'
+        Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        Assert-SharnouKeys -Object $legacy.authoring -Required @('movement','command_examples','content_pipeline') -Allowed @('movement','command_examples','content_pipeline') -Context 'v1 authoring'
+        Assert-SharnouKeys -Object $legacy.build_policy -Required @('mode','network_downloads','external_tool_bootstrap','native_cpp_rebuild_note') -Allowed @('mode','network_downloads','external_tool_bootstrap','native_cpp_rebuild_note') -Context 'v1 build policy'
+        if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
+        if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
+        if ($legacy.engine.id -cne 'SharnouEngine') { throw 'Historical v1 Engine identity mismatch.' }
+        if ($legacy.build_policy.network_downloads -isnot [bool] -or $legacy.build_policy.network_downloads -or $legacy.build_policy.external_tool_bootstrap -isnot [bool] -or $legacy.build_policy.external_tool_bootstrap) { throw 'Historical v1 policy cannot enable downloads or external tool bootstrap.' }
+        Assert-SharnouRelativePath -Path $legacy.engine.source_root -Context 'v1 engine.source_root'
+        Assert-SharnouStringArray -Value $legacy.engine.runtime_candidates -Context 'v1 engine.runtime_candidates' -MaxItems 16
+        if ($legacy.engine.runtime_candidates.Count -eq 0) { throw 'Historical v1 runtime_candidates must not be empty.' }
+        foreach ($candidate in $legacy.engine.runtime_candidates) { Assert-SharnouRelativePath -Path $candidate -Context 'v1 engine.runtime_candidates' }
+        Assert-SharnouStringArray -Value $legacy.engine.required_runtime_args -Context 'v1 engine.required_runtime_args' -MaxItems 64
+        Assert-SharnouString -Value $legacy.authoring.movement -Context 'v1 authoring.movement'
+        Assert-SharnouStringArray -Value $legacy.authoring.command_examples -Context 'v1 authoring.command_examples' -MaxItems 64
+        Assert-SharnouStringArray -Value $legacy.authoring.content_pipeline -Context 'v1 authoring.content_pipeline' -MaxItems 128
+        Assert-SharnouStringArray -Value $legacy.forbidden_project_dependencies -Context 'v1 forbidden_project_dependencies' -MaxItems 64
+        Assert-SharnouString -Value $legacy.build_policy.mode -Context 'v1 build_policy.mode'
+        Assert-SharnouString -Value $legacy.build_policy.native_cpp_rebuild_note -Context 'v1 build_policy.native_cpp_rebuild_note' -MaxLength 512
+        $projectRepository = 'https://github.com/Sharnou/Honour-War'
+        $runtimeCandidates = @($legacy.engine.runtime_candidates)
+        $runtimeArgs = @($legacy.engine.required_runtime_args)
+        $sourceRoot = [string]$legacy.engine.source_root
+        $movement = [string]$legacy.authoring.movement
+        $commandExamples = @($legacy.authoring.command_examples)
+        $contentPipeline = @($legacy.authoring.content_pipeline)
+        $forbidden = @($legacy.forbidden_project_dependencies)
+        $legacyMode = [string]$legacy.build_policy.mode
+        $nativeCppNote = [string]$legacy.build_policy.native_cpp_rebuild_note
+        $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_root -> engine.source_root','engine.runtime_candidates -> engine.runtime_candidates','engine.required_runtime_args -> engine.required_runtime_args','authoring.movement -> movement','authoring.command_examples -> authoring.command_examples','authoring.content_pipeline -> authoring.content_pipeline','forbidden_project_dependencies -> build_policy.forbidden','build_policy.mode -> build_policy.legacy_mode','build_policy.native_cpp_rebuild_note -> build_policy.native_cpp_rebuild_note')
+        $defaults = @('canonical_identity.repository=https://github.com/Sharnou/Honour-War','canonical_identity.canonical=true','engine.name=Sharnou Engine','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.mode=exclusive-runtime','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.external_ide_authoring=false')
+    } else {
+        throw 'Unrecognized sharnou-project/1 profile. No fields were coerced or discarded.'
+    }
+
+    if ($legacy.project.id -cne 'honour-war' -or $projectRepository -cne 'https://github.com/Sharnou/Honour-War') { throw 'The recovered v1 adapters are limited to canonical Honour War.' }
+    $forbiddenUnique = [System.Collections.Generic.List[string]]::new()
+    $forbiddenSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $forbidden) { if ($forbiddenSet.Add([string]$entry)) { $forbiddenUnique.Add([string]$entry) } }
+
+    $v2 = [ordered]@{
+        schema='sharnou-project/2'
+        canonical_identity=[ordered]@{ project_id=[string]$legacy.project.id; project_name=[string]$legacy.project.name; repository=$projectRepository; canonical=$true }
+        project=[ordered]@{ id=[string]$legacy.project.id; name=[string]$legacy.project.name; genre=[string]$legacy.project.genre }
+        ide=[ordered]@{ id='Sharnou-IDE'; repository='https://github.com/Sharnou/Sharnou-IDE'; mode='authoritative' }
+        engine=[ordered]@{ id='SharnouEngine'; name='Sharnou Engine'; repository='https://github.com/Sharnou/Sharnou-Engine'; mode='exclusive-runtime'; runtime_candidates=@($runtimeCandidates) }
+        asset_format_policy=[ordered]@{
+            preserve_original_sources=$true
+            source_asset_intake='LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY'
+            unknown_input='preserve-for-inspection-only'
+            glTF_ktx2_extension='KHR_texture_basisu'
+            conditional_source_model_intake=@('.fbx','.obj')
+            source_model_adapter_requirement='REGISTERED_SHARNOU_OWNED_IMPORTER_MUST_BE_INDEPENDENTLY_QUALIFIED'
+            qualified_fbx_obj_importer_currently_established=$false
+            silent_conversion=$false
+        }
+        build_policy=[ordered]@{
+            network_downloads=$false
+            external_tool_bootstrap=$false
+            external_ide_authoring=$false
+            forbidden=@($forbiddenUnique.ToArray())
+            legacy_mode=$legacyMode
+            compiler_installation='UNSPECIFIED_IN_V1'
+            runtime_policy='UNSPECIFIED_IN_V1'
+        }
+        project_schema_compatibility=[ordered]@{
+            canonical_new_project_schema='sharnou-project/2'
+            legacy_import_schema='sharnou-project/1'
+            legacy_migration='EXPLICIT_DETERMINISTIC_NON_DESTRUCTIVE_V1_TO_V2'
+            preserve_original=$true
+            reject_unknown_major_versions=$true
+            silent_coercion=$false
+            bytecode_schema='sharnou-bytecode/1'
+            bytecode_is_separate_contract=$true
+            migration_implementation_status='MAPPED_HISTORICAL_V1_PROFILE'
+        }
+    }
+    if ($null -ne $sourceRoot) { $v2.engine['source_root'] = $sourceRoot }
+    if ($runtimeArgs.Count -gt 0) { $v2.engine['required_runtime_args'] = @($runtimeArgs) }
+    if (-not [string]::IsNullOrWhiteSpace($movement)) { $v2['movement'] = $movement }
+    if ($commandExamples.Count -gt 0 -or $profile -eq 'honour-war-v1-ide-protocol/1') {
+        $v2['authoring'] = [ordered]@{ content_pipeline=@($contentPipeline) }
+        if ($commandExamples.Count -gt 0) { $v2.authoring['command_examples']=@($commandExamples) }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($nativeCppNote)) { $v2.build_policy['native_cpp_rebuild_note']=$nativeCppNote }
+
+    [void](Test-SharnouProjectDocument -Document $v2)
+    $json = ConvertTo-Json -InputObject $v2 -Depth 24 -Compress
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
+    $outputHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','').ToLowerInvariant()
+    if ((Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sourceHash) { throw 'Legacy source bytes changed before migration output publication.' }
+    Write-SharnouAtomicUtf8 -Path $outputFull -Text $json
+    if ((Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sourceHash) { throw 'Legacy source bytes changed during migration output publication.' }
+
+    return [ordered]@{
+        schema='sharnou-project-migration-receipt/1'
+        migration='sharnou-project/1-to-sharnou-project/2-honour-war-adapters/2'
+        profile=$profile
+        source_sha256=$sourceHash
+        output_sha256=$outputHash
+        mapped_fields=@($mapped)
+        defaults=@($defaults)
+        diagnostics=@(
+            'Historical authoring pipeline is preserved as metadata and does not qualify or enable an FBX/OBJ importer.',
+            'The recovered v1 profiles contain no authoritative per-asset SHA-256 manifest.'
+        )
+        original_preserved=$true
+    }
+}
+
+) { throw ("Line {0}: malformed texture_avif expected SHA-256 declaration." -f $lineNo) }
+                    $expected = $Matches[1]
+                }
+                $commands.Add((New-SharnouAssetCommand -Operation 'texture_avif' -AssetPath $values[0] -Root $rootFull -Line $lineNo -ExpectedSha256 $expected -VerifyAssets:$VerifyAssets))
+            }
+            default { throw ("Line {0}: unknown SPP operation '{1}'." -f $lineNo,$op) }
+        }
+        if ($commands.Count -gt 10000) { throw 'SPP command count exceeds 10,000.' }
+    }
+    if (-not $bound) { throw 'SPP source must contain project_bind for its canonical project.' }
+    return [ordered]@{
+        schema='sharnou-bytecode/1'
+        project_id=$ProjectId
+        source=[ordered]@{ path=$relativeSource; sha256=$sourceHash }
+        commands=@($commands.ToArray())
+    }
+}
+
+function Write-SharnouAtomicUtf8 {
+    param([string]$Path,[string]$Text)
+    $full = [IO.Path]::GetFullPath($Path)
+    $dir = Split-Path -Parent $full
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $temp = Join-Path $dir ('.' + [IO.Path]::GetFileName($full) + '.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    try {
+        [IO.File]::WriteAllText($temp,$Text,$utf8)
+        if (Test-Path -LiteralPath $full -PathType Leaf) {
+            $backup = $temp + '.backup'
+            [IO.File]::Replace($temp,$full,$backup)
+            if (Test-Path -LiteralPath $backup -PathType Leaf) { [IO.File]::Delete($backup) }
+        } else {
+            [IO.File]::Move($temp,$full)
+        }
+    } finally {
+        if (Test-Path -LiteralPath $temp -PathType Leaf) { [IO.File]::Delete($temp) }
+    }
+}
+
+function ConvertTo-SharnouBytecodeFile {
+    param([string]$Source,[string]$ProjectRoot,[string]$ProjectId,[string]$Output,[switch]$VerifyAssets)
+    $doc = ConvertFrom-SharnouSpp -Source $Source -ProjectRoot $ProjectRoot -ProjectId $ProjectId -VerifyAssets:$VerifyAssets
+    $json = ConvertTo-Json -InputObject $doc -Depth 16 -Compress
+    Write-SharnouAtomicUtf8 -Path $Output -Text $json
+    return [pscustomobject]@{
+        schema=$doc.schema
+        project_id=$doc.project_id
+        command_count=$doc.commands.Count
+        source_path=$doc.source.path
+        source_sha256=$doc.source.sha256
+        output_sha256=(Get-FileHash -LiteralPath $Output -Algorithm SHA256).Hash.ToLowerInvariant()
+        output_bytes=[long](Get-Item -LiteralPath $Output).Length
+    }
+}
+
+function ConvertFrom-SharnouProjectV1ToV2 {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$InputPath,
+        [Parameter(Mandatory=$true)][string]$OutputPath
+    )
+    $inputFull = [IO.Path]::GetFullPath($InputPath)
+    $outputFull = [IO.Path]::GetFullPath($OutputPath)
+    if ($inputFull.Equals($outputFull,[StringComparison]::OrdinalIgnoreCase)) { throw 'Migration output must not overwrite the original source.' }
+    if (-not (Test-Path -LiteralPath $inputFull -PathType Leaf)) { throw 'Legacy v1 input file does not exist.' }
+    $sourceHash = (Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant()
+    $legacy = Read-SharnouJsonFile -Path $inputFull
+    if ($legacy -isnot [System.Collections.IDictionary] -or $legacy.schema -cne 'sharnou-project/1') { throw 'Migration accepts only sharnou-project/1.' }
+
+    # Two exact historical Honour War v1 profiles have been recovered from
+    # Git history. No generic v1 field coercion is permitted.
+    if ($legacy.ContainsKey('forbidden_active_dependencies')) {
+        $profile = 'honour-war-v1-ide-protocol/1'
+        Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Allowed @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Context 'v1 IDE protocol'
+        Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_repository','runtime_relative') -Allowed @('id','source_repository','runtime_relative') -Context 'v1 Engine'
+        Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
+        if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
+        if ($legacy.engine.id -cne 'SharnouEngine' -or $legacy.engine.source_repository -cne 'https://github.com/Sharnou/Honour-War') { throw 'Historical v1 Engine project-repository identity mismatch.' }
+        Assert-SharnouRelativePath -Path $legacy.engine.runtime_relative -Context 'v1 engine.runtime_relative'
+        Assert-SharnouStringArray -Value $legacy.forbidden_active_dependencies -Context 'v1 forbidden_active_dependencies' -MaxItems 64
+        Assert-SharnouStringArray -Value $legacy.content_pipeline -Context 'v1 content_pipeline' -MaxItems 128
+        $projectRepository = [string]$legacy.engine.source_repository
+        $runtimeCandidates = @([string]$legacy.engine.runtime_relative)
+        $runtimeArgs = @()
+        $sourceRoot = $null
+        $movement = $null
+        $commandExamples = @()
+        $contentPipeline = @($legacy.content_pipeline)
+        $forbidden = @($legacy.forbidden_active_dependencies)
+        $legacyMode = 'LEGACY_V1_IDE_PROTOCOL'
+        $nativeCppNote = ''
+        $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_repository -> canonical_identity.repository','engine.runtime_relative -> engine.runtime_candidates[0]','forbidden_active_dependencies -> build_policy.forbidden','content_pipeline -> authoring.content_pipeline')
+        $defaults = @('canonical_identity.canonical=true','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.name=Sharnou Engine','engine.mode=exclusive-runtime','engine.required_runtime_args=[]','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.network_downloads=false','build_policy.external_tool_bootstrap=false','build_policy.external_ide_authoring=false')
+    } elseif ($legacy.ContainsKey('forbidden_project_dependencies')) {
+        $profile = 'honour-war-v1-project-manifest/1'
+        Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Allowed @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Context 'v1 project manifest'
+        Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_root','runtime_candidates','required_runtime_args') -Allowed @('id','source_root','runtime_candidates','required_runtime_args') -Context 'v1 Engine'
+        Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        Assert-SharnouKeys -Object $legacy.authoring -Required @('movement','command_examples','content_pipeline') -Allowed @('movement','command_examples','content_pipeline') -Context 'v1 authoring'
+        Assert-SharnouKeys -Object $legacy.build_policy -Required @('mode','network_downloads','external_tool_bootstrap','native_cpp_rebuild_note') -Allowed @('mode','network_downloads','external_tool_bootstrap','native_cpp_rebuild_note') -Context 'v1 build policy'
+        if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
+        if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
+        if ($legacy.engine.id -cne 'SharnouEngine') { throw 'Historical v1 Engine identity mismatch.' }
+        if ($legacy.build_policy.network_downloads -isnot [bool] -or $legacy.build_policy.network_downloads -or $legacy.build_policy.external_tool_bootstrap -isnot [bool] -or $legacy.build_policy.external_tool_bootstrap) { throw 'Historical v1 policy cannot enable downloads or external tool bootstrap.' }
+        Assert-SharnouRelativePath -Path $legacy.engine.source_root -Context 'v1 engine.source_root'
+        Assert-SharnouStringArray -Value $legacy.engine.runtime_candidates -Context 'v1 engine.runtime_candidates' -MaxItems 16
+        if ($legacy.engine.runtime_candidates.Count -eq 0) { throw 'Historical v1 runtime_candidates must not be empty.' }
+        foreach ($candidate in $legacy.engine.runtime_candidates) { Assert-SharnouRelativePath -Path $candidate -Context 'v1 engine.runtime_candidates' }
+        Assert-SharnouStringArray -Value $legacy.engine.required_runtime_args -Context 'v1 engine.required_runtime_args' -MaxItems 64
+        Assert-SharnouString -Value $legacy.authoring.movement -Context 'v1 authoring.movement'
+        Assert-SharnouStringArray -Value $legacy.authoring.command_examples -Context 'v1 authoring.command_examples' -MaxItems 64
+        Assert-SharnouStringArray -Value $legacy.authoring.content_pipeline -Context 'v1 authoring.content_pipeline' -MaxItems 128
+        Assert-SharnouStringArray -Value $legacy.forbidden_project_dependencies -Context 'v1 forbidden_project_dependencies' -MaxItems 64
+        Assert-SharnouString -Value $legacy.build_policy.mode -Context 'v1 build_policy.mode'
+        Assert-SharnouString -Value $legacy.build_policy.native_cpp_rebuild_note -Context 'v1 build_policy.native_cpp_rebuild_note' -MaxLength 512
+        $projectRepository = 'https://github.com/Sharnou/Honour-War'
+        $runtimeCandidates = @($legacy.engine.runtime_candidates)
+        $runtimeArgs = @($legacy.engine.required_runtime_args)
+        $sourceRoot = [string]$legacy.engine.source_root
+        $movement = [string]$legacy.authoring.movement
+        $commandExamples = @($legacy.authoring.command_examples)
+        $contentPipeline = @($legacy.authoring.content_pipeline)
+        $forbidden = @($legacy.forbidden_project_dependencies)
+        $legacyMode = [string]$legacy.build_policy.mode
+        $nativeCppNote = [string]$legacy.build_policy.native_cpp_rebuild_note
+        $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_root -> engine.source_root','engine.runtime_candidates -> engine.runtime_candidates','engine.required_runtime_args -> engine.required_runtime_args','authoring.movement -> movement','authoring.command_examples -> authoring.command_examples','authoring.content_pipeline -> authoring.content_pipeline','forbidden_project_dependencies -> build_policy.forbidden','build_policy.mode -> build_policy.legacy_mode','build_policy.native_cpp_rebuild_note -> build_policy.native_cpp_rebuild_note')
+        $defaults = @('canonical_identity.repository=https://github.com/Sharnou/Honour-War','canonical_identity.canonical=true','engine.name=Sharnou Engine','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.mode=exclusive-runtime','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.external_ide_authoring=false')
+    } else {
+        throw 'Unrecognized sharnou-project/1 profile. No fields were coerced or discarded.'
+    }
+
+    if ($legacy.project.id -cne 'honour-war' -or $projectRepository -cne 'https://github.com/Sharnou/Honour-War') { throw 'The recovered v1 adapters are limited to canonical Honour War.' }
+    $forbiddenUnique = [System.Collections.Generic.List[string]]::new()
+    $forbiddenSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $forbidden) { if ($forbiddenSet.Add([string]$entry)) { $forbiddenUnique.Add([string]$entry) } }
+
+    $v2 = [ordered]@{
+        schema='sharnou-project/2'
+        canonical_identity=[ordered]@{ project_id=[string]$legacy.project.id; project_name=[string]$legacy.project.name; repository=$projectRepository; canonical=$true }
+        project=[ordered]@{ id=[string]$legacy.project.id; name=[string]$legacy.project.name; genre=[string]$legacy.project.genre }
+        ide=[ordered]@{ id='Sharnou-IDE'; repository='https://github.com/Sharnou/Sharnou-IDE'; mode='authoritative' }
+        engine=[ordered]@{ id='SharnouEngine'; name='Sharnou Engine'; repository='https://github.com/Sharnou/Sharnou-Engine'; mode='exclusive-runtime'; runtime_candidates=@($runtimeCandidates) }
+        asset_format_policy=[ordered]@{
+            preserve_original_sources=$true
+            source_asset_intake='LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY'
+            unknown_input='preserve-for-inspection-only'
+            glTF_ktx2_extension='KHR_texture_basisu'
+            conditional_source_model_intake=@('.fbx','.obj')
+            source_model_adapter_requirement='REGISTERED_SHARNOU_OWNED_IMPORTER_MUST_BE_INDEPENDENTLY_QUALIFIED'
+            qualified_fbx_obj_importer_currently_established=$false
+            silent_conversion=$false
+        }
+        build_policy=[ordered]@{
+            network_downloads=$false
+            external_tool_bootstrap=$false
+            external_ide_authoring=$false
+            forbidden=@($forbiddenUnique.ToArray())
+            legacy_mode=$legacyMode
+            compiler_installation='UNSPECIFIED_IN_V1'
+            runtime_policy='UNSPECIFIED_IN_V1'
+        }
+        project_schema_compatibility=[ordered]@{
+            canonical_new_project_schema='sharnou-project/2'
+            legacy_import_schema='sharnou-project/1'
+            legacy_migration='EXPLICIT_DETERMINISTIC_NON_DESTRUCTIVE_V1_TO_V2'
+            preserve_original=$true
+            reject_unknown_major_versions=$true
+            silent_coercion=$false
+            bytecode_schema='sharnou-bytecode/1'
+            bytecode_is_separate_contract=$true
+            migration_implementation_status='MAPPED_HISTORICAL_V1_PROFILE'
+        }
+    }
+    if ($null -ne $sourceRoot) { $v2.engine['source_root'] = $sourceRoot }
+    if ($runtimeArgs.Count -gt 0) { $v2.engine['required_runtime_args'] = @($runtimeArgs) }
+    if (-not [string]::IsNullOrWhiteSpace($movement)) { $v2['movement'] = $movement }
+    if ($commandExamples.Count -gt 0 -or $profile -eq 'honour-war-v1-ide-protocol/1') {
+        $v2['authoring'] = [ordered]@{ content_pipeline=@($contentPipeline) }
+        if ($commandExamples.Count -gt 0) { $v2.authoring['command_examples']=@($commandExamples) }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($nativeCppNote)) { $v2.build_policy['native_cpp_rebuild_note']=$nativeCppNote }
+
+    [void](Test-SharnouProjectDocument -Document $v2)
+    $json = ConvertTo-Json -InputObject $v2 -Depth 24 -Compress
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
+    $outputHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','').ToLowerInvariant()
+    if ((Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sourceHash) { throw 'Legacy source bytes changed before migration output publication.' }
+    Write-SharnouAtomicUtf8 -Path $outputFull -Text $json
+    if ((Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sourceHash) { throw 'Legacy source bytes changed during migration output publication.' }
+
+    return [ordered]@{
+        schema='sharnou-project-migration-receipt/1'
+        migration='sharnou-project/1-to-sharnou-project/2-honour-war-adapters/2'
+        profile=$profile
+        source_sha256=$sourceHash
+        output_sha256=$outputHash
+        mapped_fields=@($mapped)
+        defaults=@($defaults)
+        diagnostics=@(
+            'Historical authoring pipeline is preserved as metadata and does not qualify or enable an FBX/OBJ importer.',
+            'The recovered v1 profiles contain no authoritative per-asset SHA-256 manifest.'
+        )
+        original_preserved=$true
+    }
+}
+
+) {
+        throw 'Expected asset SHA-256 must contain exactly 64 hexadecimal characters.'
+    }
+    $item = [ordered]@{ op=$Operation; asset=$AssetPath; line=$Line }
+    if (-not [string]::IsNullOrEmpty($ExpectedSha256)) { $item.expected_asset_sha256 = $ExpectedSha256.ToLowerInvariant() }
+    if ($VerifyAssets -or -not [string]::IsNullOrEmpty($ExpectedSha256)) {
+        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw "Referenced asset is missing: $AssetPath" }
+        $file = Get-Item -LiteralPath $full -Force
+        if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Referenced asset is a reparse point: $AssetPath" }
+        $actual = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant()
+        if (-not [string]::IsNullOrEmpty($ExpectedSha256) -and $actual -cne $ExpectedSha256.ToLowerInvariant()) {
+            throw ("Referenced asset SHA-256 mismatch for '{0}': expected {1}, observed {2}." -f $AssetPath,$ExpectedSha256.ToLowerInvariant(),$actual)
+        }
+        $item.asset_sha256 = $actual
+        $item.asset_bytes = [long]$file.Length
+    }
+    return $item
+}
+
+function ConvertFrom-SharnouSpp {
+    param(
+        [Parameter(Mandatory=$true)][string]$Source,
+        [Parameter(Mandatory=$true)][string]$ProjectRoot,
+        [Parameter(Mandatory=$true)][string]$ProjectId,
+        [switch]$VerifyAssets
+    )
+    $sourceFull = [IO.Path]::GetFullPath($Source)
+    $rootFull = [IO.Path]::GetFullPath($ProjectRoot).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    $prefix = $rootFull + [IO.Path]::DirectorySeparatorChar
+    if (-not $sourceFull.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'SPP source must be inside ProjectRoot.' }
+    Assert-SharnouNoReparsePath -Root $rootFull -TargetPath $sourceFull -RequireLeaf
+    $sourceBytes = [IO.File]::ReadAllBytes($sourceFull)
+    if ($sourceBytes.Length -gt 1048576) { throw 'SPP source exceeds the 1 MiB limit.' }
+    if ($sourceBytes.Length -ge 3 -and $sourceBytes[0] -eq 0xEF -and $sourceBytes[1] -eq 0xBB -and $sourceBytes[2] -eq 0xBF) { throw 'SPP UTF-8 BOM is not accepted.' }
+    $utf8 = [Text.UTF8Encoding]::new($false,$true)
+    try { $sourceText = $utf8.GetString($sourceBytes) } catch { throw 'SPP source is not valid UTF-8.' }
+    $relativeSource = $sourceFull.Substring($prefix.Length).Replace('\','/')
+    Assert-SharnouRelativePath -Path $relativeSource -Context 'SPP source path'
+    $sourceHash = (Get-FileHash -LiteralPath $sourceFull -Algorithm SHA256).Hash.ToLowerInvariant()
+    $tokens = Read-SharnouSppTokens -Text $sourceText
+    $commands = [System.Collections.Generic.List[object]]::new()
+    $cursor = 0
+    $bound = $false
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    while ($cursor -lt $tokens.Count) {
+        $op = [string]$tokens[$cursor].Value
+        $lineNo = [int]$tokens[$cursor].Line
+        $cursor++
+        $args = [System.Collections.Generic.List[object]]::new()
+        while ($cursor -lt $tokens.Count -and $tokens[$cursor].Line -eq $lineNo) { $args.Add($tokens[$cursor]); $cursor++ }
+        $values = @($args | ForEach-Object { [string]$_.Value })
+        if (-not $bound -and $commands.Count -eq 0 -and $op -cne 'project_bind') { throw ("Line {0}: first SPP operation must be project_bind." -f $lineNo) }
+        switch -CaseSensitive ($op) {
+            'project_bind' {
+                if ($bound) { throw ("Line {0}: project_bind may appear only once." -f $lineNo) }
+                if ($values.Count -ne 1 -or $values[0] -cne $ProjectId) { throw ("Line {0}: project_bind must match canonical project id '{1}'." -f $lineNo,$ProjectId) }
+                $bound = $true
+                $commands.Add([ordered]@{ op='project_bind'; project=$values[0]; line=$lineNo })
+            }
+            'generate_content' {
+                if ($values.Count -ne 1 -or $values[0] -notmatch '^[A-Za-z0-9][A-Za-z0-9 _/-]{0,95}$' -or $values[0] -match '(^|/)\.\.?(/|$)') { throw ("Line {0}: invalid generate_content domain." -f $lineNo) }
+                $commands.Add([ordered]@{ op='generate_content'; domain=$values[0]; line=$lineNo })
+            }
+            'actor_spawn' {
+                if ($values.Count -ne 1 -or $values[0] -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$') { throw ("Line {0}: actor_spawn requires one valid actor id." -f $lineNo) }
+                $commands.Add([ordered]@{ op='actor_spawn'; actor=$values[0]; line=$lineNo })
+            }
+            'set_pos' {
+                if ($values.Count -ne 3) { throw ("Line {0}: set_pos requires exactly x y z." -f $lineNo) }
+                $coords = [System.Collections.Generic.List[double]]::new()
+                foreach ($value in $values) {
+                    [double]$number = 0
+                    if (-not [double]::TryParse($value,[Globalization.NumberStyles]::Float,$culture,[ref]$number) -or [double]::IsNaN($number) -or [double]::IsInfinity($number) -or [math]::Abs($number) -gt 1000000) {
+                        throw ("Line {0}: invalid or out-of-range coordinate '{1}'." -f $lineNo,$value)
+                    }
+                    $coords.Add($number)
+                }
+                $commands.Add([ordered]@{ op='set_pos'; x=$coords[0]; y=$coords[1]; z=$coords[2]; line=$lineNo })
+            }
+            'bind_mesh' {
+                if ($values.Count -ne 1 -or $values[0] -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$') { throw ("Line {0}: bind_mesh requires one valid mesh id." -f $lineNo) }
+                $commands.Add([ordered]@{ op='bind_mesh'; mesh=$values[0]; line=$lineNo })
+            }
+            'texture_asset' {
+                if ($values.Count -ne 1) { throw ("Line {0}: texture_asset requires one relative asset path." -f $lineNo) }
+                Assert-SharnouRelativePath -Path $values[0] -Context 'texture_asset path'
+                $commands.Add((New-SharnouAssetCommand -Operation 'texture_asset' -AssetPath $values[0] -Root $rootFull -Line $lineNo -VerifyAssets:$VerifyAssets))
+            }
+            'texture_avif' {
+                if ($values.Count -ne 1) { throw ("Line {0}: texture_avif requires one relative asset path." -f $lineNo) }
+                Assert-SharnouRelativePath -Path $values[0] -Context 'texture_avif path'
+                if ([IO.Path]::GetExtension($values[0]) -cne '.avif') { throw ("Line {0}: texture_avif requires a .avif asset." -f $lineNo) }
+                $commands.Add((New-SharnouAssetCommand -Operation 'texture_avif' -AssetPath $values[0] -Root $rootFull -Line $lineNo -VerifyAssets:$VerifyAssets))
+            }
+            default { throw ("Line {0}: unknown SPP operation '{1}'." -f $lineNo,$op) }
+        }
+        if ($commands.Count -gt 10000) { throw 'SPP command count exceeds 10,000.' }
+    }
+    if (-not $bound) { throw 'SPP source must contain project_bind for its canonical project.' }
+    return [ordered]@{
+        schema='sharnou-bytecode/1'
+        project_id=$ProjectId
+        source=[ordered]@{ path=$relativeSource; sha256=$sourceHash }
+        commands=@($commands.ToArray())
+    }
+}
+
+function Write-SharnouAtomicUtf8 {
+    param([string]$Path,[string]$Text)
+    $full = [IO.Path]::GetFullPath($Path)
+    $dir = Split-Path -Parent $full
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $temp = Join-Path $dir ('.' + [IO.Path]::GetFileName($full) + '.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    try {
+        [IO.File]::WriteAllText($temp,$Text,$utf8)
+        if (Test-Path -LiteralPath $full -PathType Leaf) {
+            $backup = $temp + '.backup'
+            [IO.File]::Replace($temp,$full,$backup)
+            if (Test-Path -LiteralPath $backup -PathType Leaf) { [IO.File]::Delete($backup) }
+        } else {
+            [IO.File]::Move($temp,$full)
+        }
+    } finally {
+        if (Test-Path -LiteralPath $temp -PathType Leaf) { [IO.File]::Delete($temp) }
+    }
+}
+
+function ConvertTo-SharnouBytecodeFile {
+    param([string]$Source,[string]$ProjectRoot,[string]$ProjectId,[string]$Output,[switch]$VerifyAssets)
+    $doc = ConvertFrom-SharnouSpp -Source $Source -ProjectRoot $ProjectRoot -ProjectId $ProjectId -VerifyAssets:$VerifyAssets
+    $json = ConvertTo-Json -InputObject $doc -Depth 16 -Compress
+    Write-SharnouAtomicUtf8 -Path $Output -Text $json
+    return [pscustomobject]@{
+        schema=$doc.schema
+        project_id=$doc.project_id
+        command_count=$doc.commands.Count
+        source_path=$doc.source.path
+        source_sha256=$doc.source.sha256
+        output_sha256=(Get-FileHash -LiteralPath $Output -Algorithm SHA256).Hash.ToLowerInvariant()
+        output_bytes=[long](Get-Item -LiteralPath $Output).Length
+    }
+}
+
+function ConvertFrom-SharnouProjectV1ToV2 {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$InputPath,
+        [Parameter(Mandatory=$true)][string]$OutputPath
+    )
+    $inputFull = [IO.Path]::GetFullPath($InputPath)
+    $outputFull = [IO.Path]::GetFullPath($OutputPath)
+    if ($inputFull.Equals($outputFull,[StringComparison]::OrdinalIgnoreCase)) { throw 'Migration output must not overwrite the original source.' }
+    if (-not (Test-Path -LiteralPath $inputFull -PathType Leaf)) { throw 'Legacy v1 input file does not exist.' }
+    $sourceHash = (Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant()
+    $legacy = Read-SharnouJsonFile -Path $inputFull
+    if ($legacy -isnot [System.Collections.IDictionary] -or $legacy.schema -cne 'sharnou-project/1') { throw 'Migration accepts only sharnou-project/1.' }
+
+    # Two exact historical Honour War v1 profiles have been recovered from
+    # Git history. No generic v1 field coercion is permitted.
+    if ($legacy.ContainsKey('forbidden_active_dependencies')) {
+        $profile = 'honour-war-v1-ide-protocol/1'
+        Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Allowed @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Context 'v1 IDE protocol'
+        Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_repository','runtime_relative') -Allowed @('id','source_repository','runtime_relative') -Context 'v1 Engine'
+        Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
+        if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
+        if ($legacy.engine.id -cne 'SharnouEngine' -or $legacy.engine.source_repository -cne 'https://github.com/Sharnou/Honour-War') { throw 'Historical v1 Engine project-repository identity mismatch.' }
+        Assert-SharnouRelativePath -Path $legacy.engine.runtime_relative -Context 'v1 engine.runtime_relative'
+        Assert-SharnouStringArray -Value $legacy.forbidden_active_dependencies -Context 'v1 forbidden_active_dependencies' -MaxItems 64
+        Assert-SharnouStringArray -Value $legacy.content_pipeline -Context 'v1 content_pipeline' -MaxItems 128
+        $projectRepository = [string]$legacy.engine.source_repository
+        $runtimeCandidates = @([string]$legacy.engine.runtime_relative)
+        $runtimeArgs = @()
+        $sourceRoot = $null
+        $movement = $null
+        $commandExamples = @()
+        $contentPipeline = @($legacy.content_pipeline)
+        $forbidden = @($legacy.forbidden_active_dependencies)
+        $legacyMode = 'LEGACY_V1_IDE_PROTOCOL'
+        $nativeCppNote = ''
+        $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_repository -> canonical_identity.repository','engine.runtime_relative -> engine.runtime_candidates[0]','forbidden_active_dependencies -> build_policy.forbidden','content_pipeline -> authoring.content_pipeline')
+        $defaults = @('canonical_identity.canonical=true','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.name=Sharnou Engine','engine.mode=exclusive-runtime','engine.required_runtime_args=[]','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.network_downloads=false','build_policy.external_tool_bootstrap=false','build_policy.external_ide_authoring=false')
+    } elseif ($legacy.ContainsKey('forbidden_project_dependencies')) {
+        $profile = 'honour-war-v1-project-manifest/1'
+        Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Allowed @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Context 'v1 project manifest'
+        Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_root','runtime_candidates','required_runtime_args') -Allowed @('id','source_root','runtime_candidates','required_runtime_args') -Context 'v1 Engine'
+        Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        Assert-SharnouKeys -Object $legacy.authoring -Required @('movement','command_examples','content_pipeline') -Allowed @('movement','command_examples','content_pipeline') -Context 'v1 authoring'
+        Assert-SharnouKeys -Object $legacy.build_policy -Required @('mode','network_downloads','external_tool_bootstrap','native_cpp_rebuild_note') -Allowed @('mode','network_downloads','external_tool_bootstrap','native_cpp_rebuild_note') -Context 'v1 build policy'
+        if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
+        if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
+        if ($legacy.engine.id -cne 'SharnouEngine') { throw 'Historical v1 Engine identity mismatch.' }
+        if ($legacy.build_policy.network_downloads -isnot [bool] -or $legacy.build_policy.network_downloads -or $legacy.build_policy.external_tool_bootstrap -isnot [bool] -or $legacy.build_policy.external_tool_bootstrap) { throw 'Historical v1 policy cannot enable downloads or external tool bootstrap.' }
+        Assert-SharnouRelativePath -Path $legacy.engine.source_root -Context 'v1 engine.source_root'
+        Assert-SharnouStringArray -Value $legacy.engine.runtime_candidates -Context 'v1 engine.runtime_candidates' -MaxItems 16
+        if ($legacy.engine.runtime_candidates.Count -eq 0) { throw 'Historical v1 runtime_candidates must not be empty.' }
+        foreach ($candidate in $legacy.engine.runtime_candidates) { Assert-SharnouRelativePath -Path $candidate -Context 'v1 engine.runtime_candidates' }
+        Assert-SharnouStringArray -Value $legacy.engine.required_runtime_args -Context 'v1 engine.required_runtime_args' -MaxItems 64
+        Assert-SharnouString -Value $legacy.authoring.movement -Context 'v1 authoring.movement'
+        Assert-SharnouStringArray -Value $legacy.authoring.command_examples -Context 'v1 authoring.command_examples' -MaxItems 64
+        Assert-SharnouStringArray -Value $legacy.authoring.content_pipeline -Context 'v1 authoring.content_pipeline' -MaxItems 128
+        Assert-SharnouStringArray -Value $legacy.forbidden_project_dependencies -Context 'v1 forbidden_project_dependencies' -MaxItems 64
+        Assert-SharnouString -Value $legacy.build_policy.mode -Context 'v1 build_policy.mode'
+        Assert-SharnouString -Value $legacy.build_policy.native_cpp_rebuild_note -Context 'v1 build_policy.native_cpp_rebuild_note' -MaxLength 512
+        $projectRepository = 'https://github.com/Sharnou/Honour-War'
+        $runtimeCandidates = @($legacy.engine.runtime_candidates)
+        $runtimeArgs = @($legacy.engine.required_runtime_args)
+        $sourceRoot = [string]$legacy.engine.source_root
+        $movement = [string]$legacy.authoring.movement
+        $commandExamples = @($legacy.authoring.command_examples)
+        $contentPipeline = @($legacy.authoring.content_pipeline)
+        $forbidden = @($legacy.forbidden_project_dependencies)
+        $legacyMode = [string]$legacy.build_policy.mode
+        $nativeCppNote = [string]$legacy.build_policy.native_cpp_rebuild_note
+        $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_root -> engine.source_root','engine.runtime_candidates -> engine.runtime_candidates','engine.required_runtime_args -> engine.required_runtime_args','authoring.movement -> movement','authoring.command_examples -> authoring.command_examples','authoring.content_pipeline -> authoring.content_pipeline','forbidden_project_dependencies -> build_policy.forbidden','build_policy.mode -> build_policy.legacy_mode','build_policy.native_cpp_rebuild_note -> build_policy.native_cpp_rebuild_note')
+        $defaults = @('canonical_identity.repository=https://github.com/Sharnou/Honour-War','canonical_identity.canonical=true','engine.name=Sharnou Engine','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.mode=exclusive-runtime','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.external_ide_authoring=false')
+    } else {
+        throw 'Unrecognized sharnou-project/1 profile. No fields were coerced or discarded.'
+    }
+
+    if ($legacy.project.id -cne 'honour-war' -or $projectRepository -cne 'https://github.com/Sharnou/Honour-War') { throw 'The recovered v1 adapters are limited to canonical Honour War.' }
+    $forbiddenUnique = [System.Collections.Generic.List[string]]::new()
+    $forbiddenSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $forbidden) { if ($forbiddenSet.Add([string]$entry)) { $forbiddenUnique.Add([string]$entry) } }
+
+    $v2 = [ordered]@{
+        schema='sharnou-project/2'
+        canonical_identity=[ordered]@{ project_id=[string]$legacy.project.id; project_name=[string]$legacy.project.name; repository=$projectRepository; canonical=$true }
+        project=[ordered]@{ id=[string]$legacy.project.id; name=[string]$legacy.project.name; genre=[string]$legacy.project.genre }
+        ide=[ordered]@{ id='Sharnou-IDE'; repository='https://github.com/Sharnou/Sharnou-IDE'; mode='authoritative' }
+        engine=[ordered]@{ id='SharnouEngine'; name='Sharnou Engine'; repository='https://github.com/Sharnou/Sharnou-Engine'; mode='exclusive-runtime'; runtime_candidates=@($runtimeCandidates) }
+        asset_format_policy=[ordered]@{
+            preserve_original_sources=$true
+            source_asset_intake='LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY'
+            unknown_input='preserve-for-inspection-only'
+            glTF_ktx2_extension='KHR_texture_basisu'
+            conditional_source_model_intake=@('.fbx','.obj')
+            source_model_adapter_requirement='REGISTERED_SHARNOU_OWNED_IMPORTER_MUST_BE_INDEPENDENTLY_QUALIFIED'
+            qualified_fbx_obj_importer_currently_established=$false
+            silent_conversion=$false
+        }
+        build_policy=[ordered]@{
+            network_downloads=$false
+            external_tool_bootstrap=$false
+            external_ide_authoring=$false
+            forbidden=@($forbiddenUnique.ToArray())
+            legacy_mode=$legacyMode
+            compiler_installation='UNSPECIFIED_IN_V1'
+            runtime_policy='UNSPECIFIED_IN_V1'
+        }
+        project_schema_compatibility=[ordered]@{
+            canonical_new_project_schema='sharnou-project/2'
+            legacy_import_schema='sharnou-project/1'
+            legacy_migration='EXPLICIT_DETERMINISTIC_NON_DESTRUCTIVE_V1_TO_V2'
+            preserve_original=$true
+            reject_unknown_major_versions=$true
+            silent_coercion=$false
+            bytecode_schema='sharnou-bytecode/1'
+            bytecode_is_separate_contract=$true
+            migration_implementation_status='MAPPED_HISTORICAL_V1_PROFILE'
+        }
+    }
+    if ($null -ne $sourceRoot) { $v2.engine['source_root'] = $sourceRoot }
+    if ($runtimeArgs.Count -gt 0) { $v2.engine['required_runtime_args'] = @($runtimeArgs) }
+    if (-not [string]::IsNullOrWhiteSpace($movement)) { $v2['movement'] = $movement }
+    if ($commandExamples.Count -gt 0 -or $profile -eq 'honour-war-v1-ide-protocol/1') {
+        $v2['authoring'] = [ordered]@{ content_pipeline=@($contentPipeline) }
+        if ($commandExamples.Count -gt 0) { $v2.authoring['command_examples']=@($commandExamples) }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($nativeCppNote)) { $v2.build_policy['native_cpp_rebuild_note']=$nativeCppNote }
+
+    [void](Test-SharnouProjectDocument -Document $v2)
+    $json = ConvertTo-Json -InputObject $v2 -Depth 24 -Compress
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
+    $outputHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','').ToLowerInvariant()
+    if ((Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sourceHash) { throw 'Legacy source bytes changed before migration output publication.' }
+    Write-SharnouAtomicUtf8 -Path $outputFull -Text $json
+    if ((Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sourceHash) { throw 'Legacy source bytes changed during migration output publication.' }
+
+    return [ordered]@{
+        schema='sharnou-project-migration-receipt/1'
+        migration='sharnou-project/1-to-sharnou-project/2-honour-war-adapters/2'
+        profile=$profile
+        source_sha256=$sourceHash
+        output_sha256=$outputHash
+        mapped_fields=@($mapped)
+        defaults=@($defaults)
+        diagnostics=@(
+            'Historical authoring pipeline is preserved as metadata and does not qualify or enable an FBX/OBJ importer.',
+            'The recovered v1 profiles contain no authoritative per-asset SHA-256 manifest.'
+        )
+        original_preserved=$true
+    }
+}
+
+) { throw ("Line {0}: malformed texture_asset expected SHA-256 declaration." -f $lineNo) }
+                    $expected = $Matches[1]
+                }
+                $commands.Add((New-SharnouAssetCommand -Operation 'texture_asset' -AssetPath $values[0] -Root $rootFull -Line $lineNo -ExpectedSha256 $expected -VerifyAssets:$VerifyAssets))
+            }
+            'texture_avif' {
+                if ($values.Count -ne 1) { throw ("Line {0}: texture_avif requires one relative asset path." -f $lineNo) }
+                Assert-SharnouRelativePath -Path $values[0] -Context 'texture_avif path'
+                if ([IO.Path]::GetExtension($values[0]) -cne '.avif') { throw ("Line {0}: texture_avif requires a .avif asset." -f $lineNo) }
+                $commands.Add((New-SharnouAssetCommand -Operation 'texture_avif' -AssetPath $values[0] -Root $rootFull -Line $lineNo -VerifyAssets:$VerifyAssets))
+            }
+            default { throw ("Line {0}: unknown SPP operation '{1}'." -f $lineNo,$op) }
+        }
+        if ($commands.Count -gt 10000) { throw 'SPP command count exceeds 10,000.' }
+    }
+    if (-not $bound) { throw 'SPP source must contain project_bind for its canonical project.' }
+    return [ordered]@{
+        schema='sharnou-bytecode/1'
+        project_id=$ProjectId
+        source=[ordered]@{ path=$relativeSource; sha256=$sourceHash }
+        commands=@($commands.ToArray())
+    }
+}
+
+function Write-SharnouAtomicUtf8 {
+    param([string]$Path,[string]$Text)
+    $full = [IO.Path]::GetFullPath($Path)
+    $dir = Split-Path -Parent $full
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $temp = Join-Path $dir ('.' + [IO.Path]::GetFileName($full) + '.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    try {
+        [IO.File]::WriteAllText($temp,$Text,$utf8)
+        if (Test-Path -LiteralPath $full -PathType Leaf) {
+            $backup = $temp + '.backup'
+            [IO.File]::Replace($temp,$full,$backup)
+            if (Test-Path -LiteralPath $backup -PathType Leaf) { [IO.File]::Delete($backup) }
+        } else {
+            [IO.File]::Move($temp,$full)
+        }
+    } finally {
+        if (Test-Path -LiteralPath $temp -PathType Leaf) { [IO.File]::Delete($temp) }
+    }
+}
+
+function ConvertTo-SharnouBytecodeFile {
+    param([string]$Source,[string]$ProjectRoot,[string]$ProjectId,[string]$Output,[switch]$VerifyAssets)
+    $doc = ConvertFrom-SharnouSpp -Source $Source -ProjectRoot $ProjectRoot -ProjectId $ProjectId -VerifyAssets:$VerifyAssets
+    $json = ConvertTo-Json -InputObject $doc -Depth 16 -Compress
+    Write-SharnouAtomicUtf8 -Path $Output -Text $json
+    return [pscustomobject]@{
+        schema=$doc.schema
+        project_id=$doc.project_id
+        command_count=$doc.commands.Count
+        source_path=$doc.source.path
+        source_sha256=$doc.source.sha256
+        output_sha256=(Get-FileHash -LiteralPath $Output -Algorithm SHA256).Hash.ToLowerInvariant()
+        output_bytes=[long](Get-Item -LiteralPath $Output).Length
+    }
+}
+
+function ConvertFrom-SharnouProjectV1ToV2 {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$InputPath,
+        [Parameter(Mandatory=$true)][string]$OutputPath
+    )
+    $inputFull = [IO.Path]::GetFullPath($InputPath)
+    $outputFull = [IO.Path]::GetFullPath($OutputPath)
+    if ($inputFull.Equals($outputFull,[StringComparison]::OrdinalIgnoreCase)) { throw 'Migration output must not overwrite the original source.' }
+    if (-not (Test-Path -LiteralPath $inputFull -PathType Leaf)) { throw 'Legacy v1 input file does not exist.' }
+    $sourceHash = (Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant()
+    $legacy = Read-SharnouJsonFile -Path $inputFull
+    if ($legacy -isnot [System.Collections.IDictionary] -or $legacy.schema -cne 'sharnou-project/1') { throw 'Migration accepts only sharnou-project/1.' }
+
+    # Two exact historical Honour War v1 profiles have been recovered from
+    # Git history. No generic v1 field coercion is permitted.
+    if ($legacy.ContainsKey('forbidden_active_dependencies')) {
+        $profile = 'honour-war-v1-ide-protocol/1'
+        Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Allowed @('schema','project','ide','engine','forbidden_active_dependencies','content_pipeline') -Context 'v1 IDE protocol'
+        Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_repository','runtime_relative') -Allowed @('id','source_repository','runtime_relative') -Context 'v1 Engine'
+        Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
+        if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
+        if ($legacy.engine.id -cne 'SharnouEngine' -or $legacy.engine.source_repository -cne 'https://github.com/Sharnou/Honour-War') { throw 'Historical v1 Engine project-repository identity mismatch.' }
+        Assert-SharnouRelativePath -Path $legacy.engine.runtime_relative -Context 'v1 engine.runtime_relative'
+        Assert-SharnouStringArray -Value $legacy.forbidden_active_dependencies -Context 'v1 forbidden_active_dependencies' -MaxItems 64
+        Assert-SharnouStringArray -Value $legacy.content_pipeline -Context 'v1 content_pipeline' -MaxItems 128
+        $projectRepository = [string]$legacy.engine.source_repository
+        $runtimeCandidates = @([string]$legacy.engine.runtime_relative)
+        $runtimeArgs = @()
+        $sourceRoot = $null
+        $movement = $null
+        $commandExamples = @()
+        $contentPipeline = @($legacy.content_pipeline)
+        $forbidden = @($legacy.forbidden_active_dependencies)
+        $legacyMode = 'LEGACY_V1_IDE_PROTOCOL'
+        $nativeCppNote = ''
+        $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_repository -> canonical_identity.repository','engine.runtime_relative -> engine.runtime_candidates[0]','forbidden_active_dependencies -> build_policy.forbidden','content_pipeline -> authoring.content_pipeline')
+        $defaults = @('canonical_identity.canonical=true','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.name=Sharnou Engine','engine.mode=exclusive-runtime','engine.required_runtime_args=[]','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.network_downloads=false','build_policy.external_tool_bootstrap=false','build_policy.external_ide_authoring=false')
+    } elseif ($legacy.ContainsKey('forbidden_project_dependencies')) {
+        $profile = 'honour-war-v1-project-manifest/1'
+        Assert-SharnouKeys -Object $legacy -Required @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Allowed @('schema','project','ide','engine','authoring','forbidden_project_dependencies','build_policy') -Context 'v1 project manifest'
+        Assert-SharnouKeys -Object $legacy.engine -Required @('id','source_root','runtime_candidates','required_runtime_args') -Allowed @('id','source_root','runtime_candidates','required_runtime_args') -Context 'v1 Engine'
+        Assert-SharnouKeys -Object $legacy.ide -Required @('id','repository','mode') -Allowed @('id','repository','mode') -Context 'v1 IDE'
+        Assert-SharnouKeys -Object $legacy.authoring -Required @('movement','command_examples','content_pipeline') -Allowed @('movement','command_examples','content_pipeline') -Context 'v1 authoring'
+        Assert-SharnouKeys -Object $legacy.build_policy -Required @('mode','network_downloads','external_tool_bootstrap','native_cpp_rebuild_note') -Allowed @('mode','network_downloads','external_tool_bootstrap','native_cpp_rebuild_note') -Context 'v1 build policy'
+        if ($legacy.project.id -cne 'honour-war' -or $legacy.project.name -cne 'Honour War') { throw 'No approved migration identity map exists for this v1 project.' }
+        if ($legacy.ide.id -cne 'Sharnou-IDE' -or $legacy.ide.repository -cne 'https://github.com/Sharnou/Sharnou-IDE' -or $legacy.ide.mode -cne 'authoritative') { throw 'Historical v1 IDE identity mismatch.' }
+        if ($legacy.engine.id -cne 'SharnouEngine') { throw 'Historical v1 Engine identity mismatch.' }
+        if ($legacy.build_policy.network_downloads -isnot [bool] -or $legacy.build_policy.network_downloads -or $legacy.build_policy.external_tool_bootstrap -isnot [bool] -or $legacy.build_policy.external_tool_bootstrap) { throw 'Historical v1 policy cannot enable downloads or external tool bootstrap.' }
+        Assert-SharnouRelativePath -Path $legacy.engine.source_root -Context 'v1 engine.source_root'
+        Assert-SharnouStringArray -Value $legacy.engine.runtime_candidates -Context 'v1 engine.runtime_candidates' -MaxItems 16
+        if ($legacy.engine.runtime_candidates.Count -eq 0) { throw 'Historical v1 runtime_candidates must not be empty.' }
+        foreach ($candidate in $legacy.engine.runtime_candidates) { Assert-SharnouRelativePath -Path $candidate -Context 'v1 engine.runtime_candidates' }
+        Assert-SharnouStringArray -Value $legacy.engine.required_runtime_args -Context 'v1 engine.required_runtime_args' -MaxItems 64
+        Assert-SharnouString -Value $legacy.authoring.movement -Context 'v1 authoring.movement'
+        Assert-SharnouStringArray -Value $legacy.authoring.command_examples -Context 'v1 authoring.command_examples' -MaxItems 64
+        Assert-SharnouStringArray -Value $legacy.authoring.content_pipeline -Context 'v1 authoring.content_pipeline' -MaxItems 128
+        Assert-SharnouStringArray -Value $legacy.forbidden_project_dependencies -Context 'v1 forbidden_project_dependencies' -MaxItems 64
+        Assert-SharnouString -Value $legacy.build_policy.mode -Context 'v1 build_policy.mode'
+        Assert-SharnouString -Value $legacy.build_policy.native_cpp_rebuild_note -Context 'v1 build_policy.native_cpp_rebuild_note' -MaxLength 512
+        $projectRepository = 'https://github.com/Sharnou/Honour-War'
+        $runtimeCandidates = @($legacy.engine.runtime_candidates)
+        $runtimeArgs = @($legacy.engine.required_runtime_args)
+        $sourceRoot = [string]$legacy.engine.source_root
+        $movement = [string]$legacy.authoring.movement
+        $commandExamples = @($legacy.authoring.command_examples)
+        $contentPipeline = @($legacy.authoring.content_pipeline)
+        $forbidden = @($legacy.forbidden_project_dependencies)
+        $legacyMode = [string]$legacy.build_policy.mode
+        $nativeCppNote = [string]$legacy.build_policy.native_cpp_rebuild_note
+        $mapped = @('project -> project and canonical_identity','ide -> ide','engine.source_root -> engine.source_root','engine.runtime_candidates -> engine.runtime_candidates','engine.required_runtime_args -> engine.required_runtime_args','authoring.movement -> movement','authoring.command_examples -> authoring.command_examples','authoring.content_pipeline -> authoring.content_pipeline','forbidden_project_dependencies -> build_policy.forbidden','build_policy.mode -> build_policy.legacy_mode','build_policy.native_cpp_rebuild_note -> build_policy.native_cpp_rebuild_note')
+        $defaults = @('canonical_identity.repository=https://github.com/Sharnou/Honour-War','canonical_identity.canonical=true','engine.name=Sharnou Engine','engine.repository=https://github.com/Sharnou/Sharnou-Engine','engine.mode=exclusive-runtime','asset_format_policy.preserve_original_sources=true','asset_format_policy.source_asset_intake=LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY','asset_format_policy.unknown_input=preserve-for-inspection-only','asset_format_policy.glTF_ktx2_extension=KHR_texture_basisu','asset_format_policy.conditional_source_model_intake=[.fbx,.obj]','asset_format_policy.qualified_fbx_obj_importer_currently_established=false','asset_format_policy.silent_conversion=false','build_policy.external_ide_authoring=false')
+    } else {
+        throw 'Unrecognized sharnou-project/1 profile. No fields were coerced or discarded.'
+    }
+
+    if ($legacy.project.id -cne 'honour-war' -or $projectRepository -cne 'https://github.com/Sharnou/Honour-War') { throw 'The recovered v1 adapters are limited to canonical Honour War.' }
+    $forbiddenUnique = [System.Collections.Generic.List[string]]::new()
+    $forbiddenSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $forbidden) { if ($forbiddenSet.Add([string]$entry)) { $forbiddenUnique.Add([string]$entry) } }
+
+    $v2 = [ordered]@{
+        schema='sharnou-project/2'
+        canonical_identity=[ordered]@{ project_id=[string]$legacy.project.id; project_name=[string]$legacy.project.name; repository=$projectRepository; canonical=$true }
+        project=[ordered]@{ id=[string]$legacy.project.id; name=[string]$legacy.project.name; genre=[string]$legacy.project.genre }
+        ide=[ordered]@{ id='Sharnou-IDE'; repository='https://github.com/Sharnou/Sharnou-IDE'; mode='authoritative' }
+        engine=[ordered]@{ id='SharnouEngine'; name='Sharnou Engine'; repository='https://github.com/Sharnou/Sharnou-Engine'; mode='exclusive-runtime'; runtime_candidates=@($runtimeCandidates) }
+        asset_format_policy=[ordered]@{
+            preserve_original_sources=$true
+            source_asset_intake='LEGACY_V1_PRESERVED_FOR_INSPECTION_ONLY'
+            unknown_input='preserve-for-inspection-only'
+            glTF_ktx2_extension='KHR_texture_basisu'
+            conditional_source_model_intake=@('.fbx','.obj')
+            source_model_adapter_requirement='REGISTERED_SHARNOU_OWNED_IMPORTER_MUST_BE_INDEPENDENTLY_QUALIFIED'
+            qualified_fbx_obj_importer_currently_established=$false
+            silent_conversion=$false
+        }
+        build_policy=[ordered]@{
+            network_downloads=$false
+            external_tool_bootstrap=$false
+            external_ide_authoring=$false
+            forbidden=@($forbiddenUnique.ToArray())
+            legacy_mode=$legacyMode
+            compiler_installation='UNSPECIFIED_IN_V1'
+            runtime_policy='UNSPECIFIED_IN_V1'
+        }
+        project_schema_compatibility=[ordered]@{
+            canonical_new_project_schema='sharnou-project/2'
+            legacy_import_schema='sharnou-project/1'
+            legacy_migration='EXPLICIT_DETERMINISTIC_NON_DESTRUCTIVE_V1_TO_V2'
+            preserve_original=$true
+            reject_unknown_major_versions=$true
+            silent_coercion=$false
+            bytecode_schema='sharnou-bytecode/1'
+            bytecode_is_separate_contract=$true
+            migration_implementation_status='MAPPED_HISTORICAL_V1_PROFILE'
+        }
+    }
+    if ($null -ne $sourceRoot) { $v2.engine['source_root'] = $sourceRoot }
+    if ($runtimeArgs.Count -gt 0) { $v2.engine['required_runtime_args'] = @($runtimeArgs) }
+    if (-not [string]::IsNullOrWhiteSpace($movement)) { $v2['movement'] = $movement }
+    if ($commandExamples.Count -gt 0 -or $profile -eq 'honour-war-v1-ide-protocol/1') {
+        $v2['authoring'] = [ordered]@{ content_pipeline=@($contentPipeline) }
+        if ($commandExamples.Count -gt 0) { $v2.authoring['command_examples']=@($commandExamples) }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($nativeCppNote)) { $v2.build_policy['native_cpp_rebuild_note']=$nativeCppNote }
+
+    [void](Test-SharnouProjectDocument -Document $v2)
+    $json = ConvertTo-Json -InputObject $v2 -Depth 24 -Compress
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
+    $outputHash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','').ToLowerInvariant()
+    if ((Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sourceHash) { throw 'Legacy source bytes changed before migration output publication.' }
+    Write-SharnouAtomicUtf8 -Path $outputFull -Text $json
+    if ((Get-FileHash -LiteralPath $inputFull -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sourceHash) { throw 'Legacy source bytes changed during migration output publication.' }
+
+    return [ordered]@{
+        schema='sharnou-project-migration-receipt/1'
+        migration='sharnou-project/1-to-sharnou-project/2-honour-war-adapters/2'
+        profile=$profile
+        source_sha256=$sourceHash
+        output_sha256=$outputHash
+        mapped_fields=@($mapped)
+        defaults=@($defaults)
+        diagnostics=@(
+            'Historical authoring pipeline is preserved as metadata and does not qualify or enable an FBX/OBJ importer.',
+            'The recovered v1 profiles contain no authoritative per-asset SHA-256 manifest.'
+        )
+        original_preserved=$true
+    }
+}
+
+) {
+        throw 'Expected asset SHA-256 must contain exactly 64 hexadecimal characters.'
+    }
+    $item = [ordered]@{ op=$Operation; asset=$AssetPath; line=$Line }
+    if (-not [string]::IsNullOrEmpty($ExpectedSha256)) { $item.expected_asset_sha256 = $ExpectedSha256.ToLowerInvariant() }
+    if ($VerifyAssets -or -not [string]::IsNullOrEmpty($ExpectedSha256)) {
+        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw "Referenced asset is missing: $AssetPath" }
+        $file = Get-Item -LiteralPath $full -Force
+        if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Referenced asset is a reparse point: $AssetPath" }
+        $actual = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant()
+        if (-not [string]::IsNullOrEmpty($ExpectedSha256) -and $actual -cne $ExpectedSha256.ToLowerInvariant()) {
+            throw ("Referenced asset SHA-256 mismatch for '{0}': expected {1}, observed {2}." -f $AssetPath,$ExpectedSha256.ToLowerInvariant(),$actual)
+        }
+        $item.asset_sha256 = $actual
         $item.asset_bytes = [long]$file.Length
     }
     return $item
