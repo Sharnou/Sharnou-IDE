@@ -67,7 +67,7 @@ function Assert-SharnouSchema2020Definition {
     }
     if ($Schema.ContainsKey('$ref')) { [void](Resolve-SharnouSchemaPointer -Root $Root -Reference ([string]$Schema['$ref'])) }
     if ($Schema.ContainsKey('$defs')) {
-        if ($Schema.$defs -isnot [System.Collections.IDictionary]) { throw ('$defs at {0} must be an object.' -f $Location) }
+        if ($Schema['$defs'] -isnot [System.Collections.IDictionary]) { throw ('$defs at {0} must be an object.' -f $Location) }
         foreach ($key in $Schema.$defs.Keys) { Assert-SharnouSchema2020Definition -Schema $Schema.$defs[$key] -Root $Root -Depth ($Depth+1) -Location ($Location + '/$defs/' + $key) }
     }
     if ($Schema.ContainsKey('properties')) {
@@ -191,19 +191,19 @@ function Get-SharnouSchemaInstanceErrors {
     if ($Schema.ContainsKey('minimum') -and (Test-SharnouSchemaType -Value $Instance -Type 'number') -and [decimal]$Instance -lt [decimal]$Schema.minimum) { $errors.Add(('{0} is below minimum.' -f $InstancePath)) }
 
     if ($Schema.ContainsKey('allOf')) {
-        foreach ($child in $Schema.allOf) {
+        foreach ($child in $Schema['allOf']) {
             foreach ($err in (Get-SharnouSchemaInstanceErrors -Instance $Instance -Schema $child -RootSchema $RootSchema -InstancePath $InstancePath -Depth ($Depth+1))) { $errors.Add($err) }
         }
     }
     if ($Schema.ContainsKey('if')) {
-        $ifErrors = @(Get-SharnouSchemaInstanceErrors -Instance $Instance -Schema $Schema.if -RootSchema $RootSchema -InstancePath $InstancePath -Depth ($Depth+1))
+        $ifErrors = @(Get-SharnouSchemaInstanceErrors -Instance $Instance -Schema $Schema['if'] -RootSchema $RootSchema -InstancePath $InstancePath -Depth ($Depth+1))
         if ($ifErrors.Count -eq 0 -and $Schema.ContainsKey('then')) {
-            foreach ($err in (Get-SharnouSchemaInstanceErrors -Instance $Instance -Schema $Schema.then -RootSchema $RootSchema -InstancePath $InstancePath -Depth ($Depth+1))) { $errors.Add($err) }
+            foreach ($err in (Get-SharnouSchemaInstanceErrors -Instance $Instance -Schema $Schema['then'] -RootSchema $RootSchema -InstancePath $InstancePath -Depth ($Depth+1))) { $errors.Add($err) }
         }
     }
     if ($Schema.ContainsKey('oneOf')) {
         $validCount = 0
-        foreach ($child in $Schema.oneOf) {
+        foreach ($child in $Schema['oneOf']) {
             $branchErrors = @(Get-SharnouSchemaInstanceErrors -Instance $Instance -Schema $child -RootSchema $RootSchema -InstancePath $InstancePath -Depth ($Depth+1))
             if ($branchErrors.Count -eq 0) { $validCount++ }
         }
